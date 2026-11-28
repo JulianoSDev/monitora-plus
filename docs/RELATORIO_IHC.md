@@ -2,8 +2,12 @@
 
 - **Disciplina:** Interação Humano-Computador · Profa. Amélia Batista
 - **Sistema:** Monitora+ — Sistema de Agendamento de Monitorias Acadêmicas
-- **Curso / Período:** Engenharia de Software — 1º Período · UNIFSA
-- **Equipe:** Juliano Sávio, Davi, Augusto e Allan
+- **Curso / Período / Turma:** Engenharia de Software — 1º Período · Turma **28M1A** · UNIFSA
+- **Equipe e Contribuições:**
+  - **Juliano Sávio:** Arquitetura full-stack, frontend responsivo/acessível (WCAG 2.2), integração com API REST, deploy e testes E2E.
+  - **Davi:** Engenharia de requisitos, especificação de regras de negócio (`RF`, `RNF`, `RN`) e validação dos fluxos do sistema.
+  - **Augusto:** Modelagem de dados, lógica de agendamento/controle de vagas e verificação de cenários de teste.
+  - **Allan:** Avaliação heurística de IHC, testes de usabilidade, documentação técnica e revisão de conformidade LGPD.
 - **Data de entrega:** 02/12/2026
 
 ---

@@ -3,9 +3,13 @@
 ## 6.1 Identificação do Projeto
 
 - **Nome do Sistema:** Monitora+ — Sistema de Agendamento de Monitorias Acadêmicas
-- **Instituição / Curso:** Centro Universitário Santo Agostinho (UNIFSA) — Engenharia de Software (1º Período)
+- **Instituição / Curso / Turma:** Centro Universitário Santo Agostinho (UNIFSA) — Engenharia de Software (1º Período · Turma **28M1A**)
 - **Avaliação:** 3ª Avaliação da Aprendizagem — Atividade Avaliativa Integradora (Parte A: Introdução à Engenharia de Software · Prof. Francisco Canindé; integração com Algoritmo e Programação e IHC)
-- **Equipe:** Juliano Sávio, Davi, Augusto e Allan
+- **Equipe e Contribuições:**
+  - **Juliano Sávio:** Arquitetura full-stack, frontend responsivo/acessível (WCAG 2.2), integração com API REST, deploy e testes E2E.
+  - **Davi:** Engenharia de requisitos, especificação de regras de negócio (`RF`, `RNF`, `RN`) e validação dos fluxos do sistema.
+  - **Augusto:** Modelagem de dados, lógica de agendamento/controle de vagas e verificação de cenários de teste.
+  - **Allan:** Avaliação heurística de IHC, testes de usabilidade, documentação técnica e revisão de conformidade LGPD.
 - **Versão / Data:** Release Candidate 1.0 (`RC 1.0`) — 28/11/2026
 
 ---

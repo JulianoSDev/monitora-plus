@@ -4,8 +4,12 @@ Sistema web responsivo para agendamento e gestão de monitorias acadêmicas, des
 
 ## Identificação Acadêmica
 
-- **Instituição / Curso:** UNIFSA — Engenharia de Software (1º Período)
-- **Equipe:** Juliano Sávio, Davi, Augusto e Allan
+- **Instituição / Curso / Turma:** UNIFSA — Engenharia de Software (1º Período · Turma **28M1A**)
+- **Equipe e Contribuições:**
+  - **Juliano Sávio:** Arquitetura full-stack, frontend responsivo/acessível (WCAG 2.2), integração com API REST, deploy e testes E2E.
+  - **Davi:** Engenharia de requisitos, especificação de regras de negócio (`RF`, `RNF`, `RN`) e validação dos fluxos do sistema.
+  - **Augusto:** Modelagem de dados, lógica de agendamento/controle de vagas e verificação de cenários de teste.
+  - **Allan:** Avaliação heurística de IHC, testes de usabilidade, documentação técnica e revisão de conformidade LGPD.
 - **Demonstração Online:**
   - **GitHub Pages:** https://julianosdev.github.io/monitora-plus/
   - **Acesso direto same-origin (servidor de demonstração):** https://win-proportion-lover-stats.trycloudflare.com/monitora/
