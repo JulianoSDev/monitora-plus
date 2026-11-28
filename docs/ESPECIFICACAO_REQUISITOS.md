@@ -88,11 +88,11 @@ O **Monitora+** resolve esses problemas oferecendo uma aplicação web responsiv
 | **RN04** | **Bloqueio de choque de horário:** um estudante não pode possuir dois agendamentos `Confirmado` na mesma data e hora inicial, mesmo em disciplinas diferentes. | `ScheduleService._lock_user_bookings()` (`pg_advisory_xact_lock`) + `_has_conflict()` |
 | **RN05** | **Limite de agendamentos ativos:** um usuário pode manter no máximo **4 agendamentos futuros com status `Confirmado`** simultaneamente. | `MAX_ACTIVE_BOOKINGS = 4` em `ScheduleService._active_future_count()` |
 | **RN06** | **Proibição de autoagendamento do monitor:** um monitor não pode reservar vaga em horários da própria disciplina (`slot.offering_id == user.offering_id`), mas pode agendar monitorias de outras disciplinas como estudante. | `ScheduleService.create()` e `ScheduleService.reschedule()` |
-| **RN07** | **Autorização docente por disciplina:** cadastro como monitor e publicação de horários exigem o código privado da disciplina específica, validado contra `offerings.professor_code_hash` (`bcrypt`). | `AuthService.register()`, `AuthService.complete_google_onboarding()` e `SlotService.publish()` |
+| **RN07** | **Autorização docente por disciplina:** cadastro como monitor e publicação de horários exigem o código privado da disciplina específica, validado contra `offerings.professor_code_hash` (`bcrypt`). | `AuthService.register()`, `AuthService.complete_google_registration()` e `SlotService.publish()` |
 | **RN08** | **Preservação de protocolo no reagendamento:** reagendar altera o `slot_id` do agendamento mantendo o mesmo número de protocolo (`#MON-AAAA-NNN`), somente enquanto o agendamento estiver `Confirmado` e o horário atual ainda for futuro. | `ScheduleService.reschedule()` |
-| **RN09** | **Proteção de histórico em horários passados e exclusão de slots:** não é permitido cancelar/reagendar um horário que já ocorreu, nem excluir um horário que possua agendamentos `Confirmado`. A exclusão de horários usa *soft delete* (`deleted_at`) para preservar o histórico de atendimentos concluídos/cancelados. | `ScheduleService.update_status()`, `reschedule()` e `SlotService.delete()` |
+| **RN09** | **Proteção de histórico em horários passados e exclusão de slots:** não é permitido cancelar/reagendar um horário que já ocorreu, nem excluir um horário que possua agendamentos `Confirmado`. A exclusão de horários usa *soft delete* (`deleted_at`) para preservar o histórico de atendimentos concluídos/cancelados. | `ScheduleService.change_status()`, `ScheduleService.reschedule()` e `SlotService.delete()` |
 | **RN10** | **Máquina de estados de status:** apenas o titular do agendamento pode transitar `Confirmado ↔ Cancelado`; apenas o monitor da disciplina do agendamento pode transitar `Confirmado ↔ Concluído`. | `OWNER_TRANSITIONS` e `MONITOR_TRANSITIONS` em `backend/api/schedules/services.py` |
-| **RN11** | **Unicidade de identidade e proteção OAuth:** `ra` (matrícula, 5 a 12 dígitos) e `email` são únicos no sistema; login via Google com `email_verified = true` não vincula automaticamente a uma conta pré-existente apenas com senha sem vínculo Google, evitando sequestro de conta pré-cadastro (*pre-hijacking*, HTTP `409`). | `users.ra`, `users.email`, `uq_users_google_sub` e `AuthService.google_login()` |
+| **RN11** | **Unicidade de identidade e proteção OAuth:** `ra` (matrícula, 5 a 12 dígitos) e `email` são únicos no sistema; login via Google com `email_verified = true` não vincula automaticamente a uma conta pré-existente apenas com senha sem vínculo Google, evitando sequestro de conta pré-cadastro (*pre-hijacking*, HTTP `409`). | `users.ra`, `users.email`, `uq_users_google_sub` e `AuthService.authenticate_google()` |
 | **RN12** | **Integridade de dados de entrada:** descrições de dúvida exigem entre 4 e 180 caracteres; entradas textuais descartam bytes NUL e caracteres de controle ASCII; paginação aceita apenas inteiros ASCII dentro de limites seguros (`limit ≤ 200`, `offset ≤ 100.000`). | `clean_text()`, `parse_pagination()` em `backend/api/common.py` e `ScheduleService._validate_topic()` |
 
 ---
@@ -118,11 +118,11 @@ O **Monitora+** resolve esses problemas oferecendo uma aplicação web responsiv
 - **Pré-condição:** Agendamento com status `Confirmado` em horário futuro.
 - **Fluxo principal (Cancelamento):**
   1. Em *Meus Agendamentos*, o usuário clica em *Cancelar* e confirma no diálogo.
-  2. API executa `PATCH /api/schedules/:id` com `{ status: "Cancelado" }`, liberando a vaga imediatamente.
-  3. Interface exibe toast com botão *Desfazer*; ao clicar, envia `PATCH` de volta para `Confirmado` (revalidando vaga e choque de horário).
+  2. API executa `PATCH /api/schedules/:id/status` com `{ status: "Cancelado" }`, liberando a vaga imediatamente.
+  3. Interface exibe toast com botão *Desfazer*; ao clicar, envia `PATCH /api/schedules/:id/status` de volta para `Confirmado` (revalidando vaga e choque de horário).
 - **Fluxo principal (Reagendamento):**
   1. Usuário clica em *Reagendar* e escolhe um novo horário futuro disponível da mesma disciplina.
-  2. API trava o usuário e os dois horários (em ordem crescente de `slot_id` para evitar deadlock), valida vaga/choque no destino e atualiza `slot_id` mantendo o mesmo protocolo.
+  2. API executa `PATCH /api/schedules/:id/slot`, trava o usuário e os dois horários (em ordem crescente de `slot_id` para evitar deadlock), valida vaga/choque no destino e atualiza `slot_id` mantendo o mesmo protocolo.
 
 ### UC03 — Publicar Horário e Concluir Atendimento (Monitor)
 - **Ator principal:** Monitor(a) vinculado à disciplina.
@@ -130,7 +130,7 @@ O **Monitora+** resolve esses problemas oferecendo uma aplicação web responsiv
 - **Fluxo principal:**
   1. Monitor abre o *Painel do Monitor*, informa data, faixa horária, capacidade (1–15) e código docente.
   2. Backend libera a conexão antes do `bcrypt` para não segurar pool, valida o hash do código docente e insere o horário (`POST /api/slots`, HTTP `201`).
-  3. Após o atendimento ocorrer, o monitor marca o agendamento do aluno como `Concluído` (`PATCH /api/schedules/:id`), podendo desfazer caso clique por engano.
+  3. Após o atendimento ocorrer, o monitor marca o agendamento do aluno como `Concluído` (`PATCH /api/schedules/:id/status`), podendo desfazer caso clique por engano.
 
 ### UC04 — Autenticação com Matrícula/E-mail ou Google
 - **Ator principal:** Visitante.
@@ -210,7 +210,7 @@ Para facilitar a avaliação do critério de **aplicação correta da lógica na
 
 ### 8.1 Principais Estruturas Lógicas no Backend (Python 3.12 + SQL)
 1. **Validação estruturada por acumulação de erros (`dict[str, str]`):** em vez de falhar apenas no primeiro campo incorreto, rotinas como `AuthService.register()`, `SlotService.publish()` e `ScheduleService.create()` avaliam todos os campos, acumulam mensagens por chave e lançam `ServiceError(..., 422, errors)` — permitindo ao frontend destacar exatamente cada campo inválido.
-2. **Prevenção de condições de corrida e deadlock:** operações de escrita em reservas (`create`, `reschedule`, `update_status`) aplicam uma **ordem global fixa de travas** (`pg_advisory_xact_lock(user)` → trava da reserva → `SELECT ... FOR UPDATE` nos slots em ordem crescente de ID no reagendamento), eliminando tanto overbooking quanto deadlocks entre transações concorrentes.
+2. **Prevenção de condições de corrida e deadlock:** operações de escrita em reservas (`create`, `reschedule`, `change_status`) aplicam uma **ordem global fixa de travas** (`pg_advisory_xact_lock(user)` → trava da reserva → `SELECT ... FOR UPDATE` nos slots em ordem crescente de ID no reagendamento), eliminando tanto overbooking quanto deadlocks entre transações concorrentes.
 3. **Máquina de estados com conjuntos (`set`):** as transições válidas de status são representadas por pares `(atual, novo)` em `OWNER_TRANSITIONS` e `MONITOR_TRANSITIONS` (`backend/api/schedules/services.py`), garantindo que nenhuma combinação ilegal ou perfil não autorizado altere o ciclo de vida de um agendamento.
 4. **Rate limiter com janela deslizante (`deque` + `threading.Lock`):** implementado em `_RateLimiter` (`backend/api/common.py`) usando filas duplas de timestamps monotônicos e limite máximo de buckets (`4096`), protegendo rotas de autenticação contra força bruta sem crescimento ilimitado de memória.
 5. **Consultas SQL com CTEs e predicados SARGáveis:** `SlotService.list_slots()` e `OfferingService.list_offerings()` separam a filtragem de datas com índice parcial (`s.date >= :today AND (s.date + s.start_time) > :now`) da agregação de vagas ocupadas, evitando consultas `N+1` e reduzindo leituras de páginas no PostgreSQL.
@@ -227,7 +227,7 @@ Para facilitar a avaliação do critério de **aplicação correta da lógica na
 | Requisitos / Regras | Implementação Principal | Cobertura de Testes Automatizados |
 | --- | --- | --- |
 | **RF01, RF13, RN07, RN11, RNF01** | `backend/api/auth/routes.py`, `backend/api/auth/services.py` | `test_backend.py` (cadastro, login, logout), `test_security_and_regressions.py` (revogação JWT pós-logout, senha < 8, Login CSRF, rate limit `429`) |
-| **RF07, RN11** | `AuthService.google_login()`, `complete_google_onboarding()`, `_CachedGoogleRequest` | `test_backend.py` (fluxo Google + onboarding), `test_security_and_regressions.py` (bloqueio de pre-hijacking `409` e `email_verified=False`) |
+| **RF07, RN11** | `AuthService.authenticate_google()`, `AuthService.complete_google_registration()`, `_CachedGoogleRequest` | `test_backend.py` (fluxo Google + onboarding), `test_security_and_regressions.py` (bloqueio de pre-hijacking `409` e `email_verified=False`) |
 | **RF02, RN01, RNF04** | `backend/api/offerings/services.py`, `backend/api/slots/services.py`, `app.js` | `test_backend.py` (listagem de disciplinas/slots), `tests/e2e.rc1.cjs` (busca, filtros, grade semanal) |
 | **RF03, RF04, RF05, RN03–RN06, RN08–RN10, RNF03** | `backend/api/schedules/routes.py`, `backend/api/schedules/services.py`, `app.js` | `test_backend.py` (agendar, conflito, lotação, reagendar, cancelar/concluir/desfazer), `test_security_and_regressions.py` (teto de 4 ativos, autoagendamento bloqueado, horário passado, corrida concorrente) |
 | **RF06, RF08, RN01, RN02, RN07, RN09** | `backend/api/slots/routes.py`, `SlotService.publish()`, `SlotService.delete()`, `ScheduleService.list_for_monitor()` | `test_backend.py` (publicação com código docente, isolamento entre monitores, exclusão com/sem confirmados), `tests/frontend.e2e.cjs` |

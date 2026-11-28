@@ -6,6 +6,9 @@ Sistema web responsivo para agendamento e gestão de monitorias acadêmicas, des
 
 - **Instituição / Curso:** UNIFSA — Engenharia de Software (1º Período)
 - **Equipe:** Juliano Sávio, Davi, Augusto e Allan
+- **Demonstração Online:**
+  - **GitHub Pages:** https://julianosdev.github.io/monitora-plus/
+  - **Acesso direto same-origin (servidor de demonstração):** https://routine-illustration-titten-hunt.trycloudflare.com/monitora/
 
 ## Documentação do Projeto
 
