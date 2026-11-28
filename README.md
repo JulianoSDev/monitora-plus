@@ -8,7 +8,7 @@ Sistema web responsivo para agendamento e gestão de monitorias acadêmicas, des
 - **Equipe:** Juliano Sávio, Davi, Augusto e Allan
 - **Demonstração Online:**
   - **GitHub Pages:** https://julianosdev.github.io/monitora-plus/
-  - **Acesso direto same-origin (servidor de demonstração):** https://routine-illustration-titten-hunt.trycloudflare.com/monitora/
+  - **Acesso direto same-origin (servidor de demonstração):** https://win-proportion-lover-stats.trycloudflare.com/monitora/
 
 ## Documentação do Projeto
 
