@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const root = path.resolve(__dirname, '..');
 const screenshotDir = path.join(root, 'work', 'e2e');
 const origin = process.env.MONITORA_E2E_ORIGIN || 'https://julianosdev.github.io/monitora-plus/';
+const originHeader = new URL(origin).origin;
 const api = process.env.MONITORA_E2E_API_URL || require('node:fs').readFileSync(path.join(root, 'api-config.js'), 'utf8').match(/MONITORA_API_URL = "([^"]+)"/)[1];
 const codes = { 'off-ihc': process.env.MONITORA_E2E_PROFESSOR_CODE };
 if (!codes['off-ihc']) throw new Error('Defina MONITORA_E2E_PROFESSOR_CODE para a API de demonstração.');
@@ -67,7 +68,20 @@ async function cleanup() {
 
 (async () => {
   await fs.mkdir(screenshotDir, { recursive: true });
-  browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  async function launchBrowser() {
+    if (process.env.MONITORA_E2E_CHANNEL) {
+      return chromium.launch({ headless: true, channel: process.env.MONITORA_E2E_CHANNEL });
+    }
+    for (const opts of [{ headless: true }, { headless: true, channel: 'chrome' }, { headless: true, channel: 'msedge' }]) {
+      try {
+        return await chromium.launch(opts);
+      } catch {
+        // tenta próximo canal disponível
+      }
+    }
+    throw new Error('Nenhum navegador Chromium/Chrome/Edge disponível. Rode: npx playwright install chromium');
+  }
+  browser = await launchBrowser();
   const monitorContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const studentContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const monitor = await monitorContext.newPage();
@@ -116,7 +130,7 @@ async function cleanup() {
     if (route.request().method() === 'POST' && !conflictReturned) {
       conflictReturned = true;
       await route.fulfill({ status: 409, contentType: 'application/json',
-        headers: { 'Access-Control-Allow-Origin': 'https://julianosdev.github.io', 'Access-Control-Allow-Credentials': 'true' },
+        headers: { 'Access-Control-Allow-Origin': originHeader, 'Access-Control-Allow-Credentials': 'true' },
         body: JSON.stringify({ error: 'Esta vaga acabou de ser preenchida.' }) });
     } else await route.continue();
   };
@@ -189,7 +203,7 @@ async function cleanup() {
   await student.locator('#form-login button[type="submit"]').click();
   await student.waitForFunction(() => ui.activeView === 'inicio' && pendingApiActions.size === 0);
   const expireSession = route => route.fulfill({ status: 401, contentType: 'application/json',
-    headers: { 'Access-Control-Allow-Origin': 'https://julianosdev.github.io', 'Access-Control-Allow-Credentials': 'true' },
+    headers: { 'Access-Control-Allow-Origin': originHeader, 'Access-Control-Allow-Credentials': 'true' },
     body: JSON.stringify({ error: 'Sua sessão expirou.' }) });
   await student.route(api + '/slots', expireSession);
   await student.evaluate(async () => { await refreshSafely(); });

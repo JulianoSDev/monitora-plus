@@ -1,0 +1,89 @@
+name: CI — Monitora+
+
+on:
+  push:
+    branches: [main, "rc/**"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  frontend-checks:
+    name: Frontend Syntax & HTTP Client Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Syntax check JS files
+        run: |
+          node --check api-config.js
+          node --check api.js
+          node --check app.js
+          node --check tests/api.test.cjs
+          node --check tests/e2e.rc1.cjs
+          node --check tests/frontend.e2e.cjs
+      - name: Run HTTP client unit tests
+        run: node --test tests/api.test.cjs
+
+  backend-lint-and-tests:
+    name: Backend Ruff, Migrations & Pytest (PG 17)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: monitora_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-test-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      SQLALCHEMY_DATABASE_URI: postgresql+psycopg://postgres:ci-test-password@127.0.0.1:5432/monitora_test
+      SECRET_KEY: ci-secret-key-for-automated-testing-only-0123456789
+      JWT_SECRET_KEY: ci-jwt-secret-key-for-automated-testing-only-9876543210
+      JWT_COOKIE_SECURE: "True"
+      JWT_COOKIE_SAMESITE: "None"
+      CORS_ORIGINS: "https://julianosdev.github.io,http://localhost:5500"
+      PROFESSOR_CODES_JSON: '{"off-ihc":"CI-IHC-991","off-es":"CI-ES-992","off-aoc":"CI-AOC-993","off-md":"CI-MD-994","off-alg":"CI-ALG-995","off-ing":"CI-ING-996"}'
+      MONITORA_TEST_DATABASE: "1"
+      FLASK_APP: "app_factory:create_app"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend + dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt -r requirements-dev.txt
+      - name: Lint with Ruff
+        run: ruff check .
+      - name: Apply Alembic migrations and seed
+        run: |
+          flask db upgrade
+          python seed.py
+      - name: Run Pytest suite (integration, security, concurrency & PBT)
+        run: pytest -v
+
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

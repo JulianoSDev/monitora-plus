@@ -3,9 +3,13 @@
   "version": "1.0.0",
   "private": true,
   "description": "Monitora+ — frontend estático e testes da integração Flask",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "test": "node --test tests/api.test.cjs",
-    "test:e2e": "node tests/frontend.e2e.cjs"
+    "test:e2e": "node tests/frontend.e2e.cjs",
+    "test:e2e:local": "node tests/e2e.rc1.cjs"
   },
   "devDependencies": {
     "playwright": "1.62.1"

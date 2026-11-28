@@ -1,7 +1,7 @@
 from flask import Blueprint, g, jsonify, request
 
 from api.auth.guards import auth_required, monitor_required
-from api.common import get_json_body
+from api.common import get_json_body, parse_pagination
 
 from .services import ScheduleService
 
@@ -11,8 +11,9 @@ bp = Blueprint("schedules", __name__, url_prefix="/schedules")
 @bp.get("")
 @auth_required
 def list_my_schedules():
-    """Meus agendamentos. Filtro opcional: ?status=Confirmado|Concluído|Cancelado"""
-    items = ScheduleService.list_mine(g.current_user["id"], request.args.get("status"))
+    """Meus agendamentos. Filtros opcionais: ?status=Confirmado|Concluído|Cancelado&limit=200&offset=0"""
+    limit, offset = parse_pagination(default_limit=200, max_limit=200)
+    items = ScheduleService.list_mine(g.current_user["id"], request.args.get("status"), limit=limit, offset=offset)
     return jsonify({"schedules": items})
 
 
@@ -26,8 +27,9 @@ def create_schedule():
 @bp.get("/monitor")
 @monitor_required
 def list_monitor_schedules():
-    """Painel do monitor. ?scope=active (padrão) ou all"""
-    items = ScheduleService.list_for_monitor(g.current_user, request.args.get("scope"))
+    """Painel do monitor. ?scope=active (padrão) ou all&limit=200&offset=0"""
+    limit, offset = parse_pagination(default_limit=200, max_limit=200)
+    items = ScheduleService.list_for_monitor(g.current_user, request.args.get("scope"), limit=limit, offset=offset)
     return jsonify({"schedules": items})
 
 

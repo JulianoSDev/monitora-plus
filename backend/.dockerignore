@@ -6,6 +6,14 @@ venv/
 .venv/
 *.pyc
 README.md
+DEPLOY.md
+Caddyfile.example
 .gitignore
 .git
 .pytest_cache/
+.ruff_cache/
+tests/
+scripts/
+wsgi_local.py
+requirements-dev.txt
+pyproject.toml

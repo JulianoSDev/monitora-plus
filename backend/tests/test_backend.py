@@ -2,12 +2,12 @@
 
 See DEPLOY.md for the isolated Compose project; no test dependency is needed.
 """
-from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
 import json
 import os
-from threading import Barrier
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
+from threading import Barrier
 from unittest.mock import patch
 
 from sqlalchemy import text
@@ -38,8 +38,13 @@ class BackendIntegrationTest(unittest.TestCase):
     def register(cls, role="student", **extra):
         cls.number += 1
         client = cls.app.test_client()
-        body = dict(role=role, name="Pessoa de Teste", ra=str(cls.number),
-                    email=f"teste{cls.number}@example.org", password="teste-seguro-123")
+        body = {
+            "role": role,
+            "name": "Pessoa de Teste",
+            "ra": str(cls.number),
+            "email": f"teste{cls.number}@example.org",
+            "password": "teste-seguro-123",
+        }
         body.update(extra)
         if role == "monitor":
             body["professor_code"] = cls.codes[body["offering_id"]]
@@ -55,9 +60,18 @@ class BackendIntegrationTest(unittest.TestCase):
     def slot(self):
         type(self).number += 1
         day = date.today() + timedelta(days=2 + self.number % 300)
-        response = self.request(self.monitor, "POST", "/api/slots", self.monitor_csrf,
-                                json=dict(date=day.isoformat(), time="14:00 - 14:40",
-                                          capacity=3, professor_code=self.codes["off-ihc"]))
+        response = self.request(
+            self.monitor,
+            "POST",
+            "/api/slots",
+            self.monitor_csrf,
+            json={
+                "date": day.isoformat(),
+                "time": "14:00 - 14:40",
+                "capacity": 3,
+                "professor_code": self.codes["off-ihc"],
+            },
+        )
         self.assertEqual(response.status_code, 201, response.json)
         return response.json["slot"]
 
@@ -130,9 +144,18 @@ class BackendIntegrationTest(unittest.TestCase):
         new_booking = self.request(self.student, "POST", "/api/schedules", self.student_csrf,
                                   json={"slot_id": slot["id"], "topic": "Duvida de teste"})
         self.assertEqual(new_booking.status_code, 404)
-        republish = self.request(self.monitor, "POST", "/api/slots", self.monitor_csrf,
-                                 json=dict(date=slot["date"], time=slot["time"], capacity=3,
-                                           professor_code=self.codes["off-ihc"]))
+        republish = self.request(
+            self.monitor,
+            "POST",
+            "/api/slots",
+            self.monitor_csrf,
+            json={
+                "date": slot["date"],
+                "time": slot["time"],
+                "capacity": 3,
+                "professor_code": self.codes["off-ihc"],
+            },
+        )
         self.assertEqual(republish.status_code, 201, republish.json)
         self.assertNotEqual(republish.json["slot"]["id"], slot["id"])
         offering = self.request(self.student, "GET", "/api/offerings").json["offerings"]
@@ -148,15 +171,24 @@ class BackendIntegrationTest(unittest.TestCase):
             slot = self.slot()
             barrier = Barrier(2)
 
-            def book():
-                barrier.wait(timeout=10)
-                return self.request(self.student, "POST", "/api/schedules", self.student_csrf,
-                                    json={"slot_id": slot["id"], "topic": "Teste concorrente"}).status_code
+            def book(b=barrier, s=slot):
+                b.wait(timeout=10)
+                return self.request(
+                    self.student,
+                    "POST",
+                    "/api/schedules",
+                    self.student_csrf,
+                    json={"slot_id": s["id"], "topic": "Teste concorrente"},
+                ).status_code
 
-            def delete():
-                barrier.wait(timeout=10)
-                return self.request(self.monitor, "DELETE", f"/api/slots/{slot['id']}",
-                                    self.monitor_csrf).status_code
+            def delete(b=barrier, s=slot):
+                b.wait(timeout=10)
+                return self.request(
+                    self.monitor,
+                    "DELETE",
+                    f"/api/slots/{s['id']}",
+                    self.monitor_csrf,
+                ).status_code
 
             with ThreadPoolExecutor(max_workers=2) as executor:
                 booking = executor.submit(book)

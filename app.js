@@ -124,7 +124,6 @@ let state = loadState();
 
 const ui = {
   activeView: "landing",
-  authTab: "login", // 'login' | 'register'
   regRole: "student",
   pendingMonitorDraft: null,
   phraseIdx: 0,
@@ -407,9 +406,16 @@ async function syncPrefsWithServer(user, sessionVer, allowGuestSeed = true) {
 
 // ==================== API E ESTADO REMOTO ====================
 const isLocalHost = ["localhost", "127.0.0.1", "[::1]"].includes(location.hostname);
+function resolveApiBaseUrl() {
+  if (isLocalHost) {
+    if (location.port === "8000") return "/api";
+    return `${location.protocol}//${location.hostname}:8000/api`;
+  }
+  if (location.hostname.endsWith(".trycloudflare.com")) return "/api";
+  return window.MONITORA_API_URL;
+}
 const apiClient = MonitoraAPI.createClient({
-  baseUrl: isLocalHost ? "http://localhost:8000/api"
-    : location.hostname.endsWith(".trycloudflare.com") ? "/api" : window.MONITORA_API_URL,
+  baseUrl: resolveApiBaseUrl(),
   onUnauthorized: () => {
     if (!state.currentUserId) return;
     clearRemoteSession();
@@ -450,16 +456,32 @@ function getUserInitials(name, fallback = "M+") {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+function sanitizeAvatarUrl(rawUrl) {
+  if (typeof rawUrl !== "string") return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.length > 500) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
 function renderAvatarContent(el, avatarUrl, initials) {
   if (!el) return;
-  if (avatarUrl) {
-    el.innerHTML = `<img src="${escapeHtml(avatarUrl)}" alt="" class="avatar-photo-img" referrerpolicy="no-referrer" />`;
-    const img = el.querySelector("img");
-    if (img) {
-      img.addEventListener("error", () => {
-        el.textContent = initials;
-      }, { once: true });
-    }
+  const safeUrl = sanitizeAvatarUrl(avatarUrl);
+  if (safeUrl) {
+    const img = document.createElement("img");
+    img.src = safeUrl;
+    img.alt = "";
+    img.className = "avatar-photo-img";
+    img.referrerPolicy = "no-referrer";
+    img.addEventListener("error", () => {
+      el.textContent = initials;
+    }, { once: true });
+    el.replaceChildren(img);
   } else {
     el.textContent = initials;
   }
@@ -499,8 +521,15 @@ function mapOffering(offering) {
 }
 
 function mapSlot(slot, offeringId = slot.offering_id) {
-  return { id: String(slot.id), offeringId, dateIso: slot.date, dayName: slot.day_name,
-    time: slot.time, capacity: slot.capacity, occupied: slot.occupied || 0 };
+  return {
+    id: String(slot.id),
+    offeringId,
+    dateIso: String(slot.date || ""),
+    dayName: String(slot.day_name || ""),
+    time: String(slot.time || ""),
+    capacity: Number(slot.capacity) || 0,
+    occupied: Number(slot.occupied) || 0,
+  };
 }
 
 function getSlot(slotId) {
@@ -525,8 +554,9 @@ function applyRemoteBooking(item) {
   return booking;
 }
 
-function renderCurrentData() {
-  renderTopbar();
+function renderCurrentData(options = {}) {
+  const { silent = false } = options;
+  renderTopbar({ keepProfileOpen: silent, skipInicio: true });
   if (ui.activeView === "inicio") renderInicio();
   if (ui.activeView === "agendar") renderAgendar();
   if (ui.activeView === "agendamentos") renderBookings();
@@ -573,12 +603,13 @@ function clearRemoteSession() {
   setAuthTab("login");
 }
 
-async function refreshRemoteData() {
+async function refreshRemoteData(options = {}) {
   if (refreshInFlight) return refreshInFlight;
+  const { skipAuthMe = false } = options;
   const version = remoteSessionVersion;
   let user = getCurrentUser();
   const promise = (async () => {
-    if (user) {
+    if (user && !skipAuthMe) {
       const session = await apiClient.request("/auth/me");
       if (version !== remoteSessionVersion) return;
       user = mapUser(session.user);
@@ -626,9 +657,9 @@ async function refreshRemoteData() {
   }
 }
 
-async function refreshSafely() {
+async function refreshSafely(options = {}) {
   try {
-    await refreshRemoteData();
+    await refreshRemoteData(options);
     return true;
   } catch (error) {
     if (error.status !== 401) setApiStatus(error.message);
@@ -710,7 +741,7 @@ async function acceptRemoteSession(response, registered = false) {
   state.slots = [];
   state.historySlots = [];
   state.bookings = [];
-  await Promise.all([refreshSafely(), syncPrefsWithServer(user, sessionVer, true)]);
+  await Promise.all([refreshSafely({ skipAuthMe: true }), syncPrefsWithServer(user, sessionVer, true)]);
   if (sessionVer !== remoteSessionVersion) return user;
   ui.step = 1;
   renderTopbar();
@@ -750,23 +781,26 @@ async function loadAuthProviders() {
 
 async function bootstrapRemote() {
   setApiStatus("Conectando ao Monitora+…", true);
-  await loadAuthProviders();
-  try {
-    const result = await apiClient.request("/auth/me");
-    const user = mapUser(result.user);
+  const [, meSettled] = await Promise.allSettled([
+    loadAuthProviders(),
+    apiClient.request("/auth/me"),
+  ]);
+  if (meSettled.status === "fulfilled") {
+    const user = mapUser(meSettled.value.user);
     state.users = [user];
     state.currentUserId = user.id;
-  } catch (error) {
-    if (error.status !== 401) {
-      setApiStatus(error.message);
-      return;
-    }
+  } else if (meSettled.reason?.status !== 401) {
+    setApiStatus(meSettled.reason?.message || "Não foi possível conectar ao servidor.");
+    return;
   }
-  await refreshSafely();
   const activeUser = getCurrentUser();
   if (activeUser) {
-    await syncPrefsWithServer(activeUser, remoteSessionVersion, false);
+    await Promise.all([
+      refreshSafely({ skipAuthMe: true }),
+      syncPrefsWithServer(activeUser, remoteSessionVersion, false),
+    ]);
   } else {
+    await refreshSafely({ skipAuthMe: true });
     setPrefsSyncStatus("device", "device", null);
   }
   renderTopbar();
@@ -963,8 +997,9 @@ function hasScheduleConflict(userId, targetSlot, ignoreBookingId = null) {
 }
 
 function formatDateBr(dateIso) {
-  const [y, m, d] = dateIso.split("-");
-  return `${d}/${m}/${y}`;
+  const parts = String(dateIso || "").split("-");
+  if (parts.length !== 3) return escapeHtml(dateIso);
+  return escapeHtml(`${parts[2]}/${parts[1]}/${parts[0]}`);
 }
 
 function formatDayHeading(dateIso, dayName) {
@@ -1159,15 +1194,6 @@ function syncAllSlidingIndicators(forceInstant = false) {
       forceInstant
     );
   });
-}
-
-function animateRowExitAndRun(rowEl, callback) {
-  if (!rowEl || prefersReducedMotion()) {
-    callback();
-    return;
-  }
-  rowEl.classList.add("is-row-exiting");
-  setTimeout(callback, 170);
 }
 
 const THEME_BASE_COLORS = {
@@ -1644,8 +1670,8 @@ function hasAnyBlockingOverlayOpen() {
   const isMobileInAppSettings =
     window.innerWidth <= 768 && !document.body.classList.contains("is-landing-mode");
   const modalIds = isMobileInAppSettings
-    ? ["confirm-modal", "faq-modal"]
-    : ["settings-modal", "confirm-modal", "faq-modal"];
+    ? ["confirm-modal", "faq-modal", "sso-provider-modal"]
+    : ["settings-modal", "confirm-modal", "faq-modal", "sso-provider-modal"];
   const anyModalOpen = modalIds.some((id) => {
     const el = document.getElementById(id);
     return Boolean(el && !el.classList.contains("is-hidden"));
@@ -2215,7 +2241,8 @@ function toggleProfileMenu() {
   }
 }
 
-function renderTopbar() {
+function renderTopbar(options = {}) {
+  const { keepProfileOpen = false, skipInicio = false } = options;
   const user = getCurrentUser();
   const label = document.getElementById("topbar-user-label");
   const ddName = document.getElementById("profile-dd-name");
@@ -2225,16 +2252,14 @@ function renderTopbar() {
   const ddBookingsCount = document.getElementById("profile-dd-bookings-count");
   const ddMonitorBtn = document.getElementById("btn-profile-monitor");
   const monitorTab = document.getElementById("nav-monitor-tab");
-  closeProfileMenu();
+  if (!keepProfileOpen) closeProfileMenu();
 
   const activeCount = user
     ? state.bookings.filter((b) => b.studentId === user.id && b.status === "Confirmado").length
     : 0;
 
   if (user) {
-    const parts = user.name.trim().split(/\s+/);
-    const firstName = parts[0];
-    const initials = parts.length >= 2 ? `${parts[0][0]}${parts[parts.length - 1][0]}` : parts[0].slice(0, 2);
+    const firstName = user.name.trim().split(/\s+/)[0];
     const isMonitor = user.role === "monitor";
     const initialsUpper = getUserInitials(user.name);
     label.textContent = firstName;
@@ -2243,10 +2268,11 @@ function renderTopbar() {
     if (topbarInitials) topbarInitials.textContent = initialsUpper;
     if (topbarAvatarWrap) {
       topbarAvatarWrap.querySelector(".avatar-photo-img")?.remove();
-      if (user.avatarUrl) {
+      const safeTopbarAvatar = sanitizeAvatarUrl(user.avatarUrl);
+      if (safeTopbarAvatar) {
         topbarAvatarWrap.classList.add("has-photo");
         const img = document.createElement("img");
-        img.src = user.avatarUrl;
+        img.src = safeTopbarAvatar;
         img.alt = "";
         img.className = "avatar-photo-img";
         img.referrerPolicy = "no-referrer";
@@ -2286,7 +2312,7 @@ function renderTopbar() {
   document.getElementById("badge-agendamentos").textContent = String(activeCount);
   syncSettingsAgendaBox();
   syncMobileChrome();
-  if (ui.activeView === "inicio") renderInicio();
+  if (!skipInicio && ui.activeView === "inicio") renderInicio();
 }
 
 function syncMobileChrome() {
@@ -2449,10 +2475,6 @@ function formatRelativeCountdown(slot) {
   }
   if (diffDays === 1) {
     return `Amanhã às ${startTime}`;
-  }
-  if (diffDays > 1 && diffDays <= 7) {
-    const shortM = PT_MONTHS_SHORT[start.getMonth()] || "";
-    return `${slot.dayName}, ${start.getDate()} ${shortM} · ${startTime}`;
   }
   const shortM = PT_MONTHS_SHORT[start.getMonth()] || "";
   return `${slot.dayName}, ${start.getDate()} ${shortM} · ${startTime}`;
@@ -3109,13 +3131,7 @@ function openGenneraModal(triggerEl = null) {
 }
 
 function setAuthTab(tabName) {
-  ui.authTab = tabName;
   document.body.classList.toggle("is-auth-register", tabName === "register");
-  document.querySelectorAll("[data-auth-tab]").forEach((t) => {
-    const active = t.dataset.authTab === tabName;
-    t.classList.toggle("is-active", active);
-    t.setAttribute("aria-selected", String(active));
-  });
   document.getElementById("auth-sso-block")?.classList.toggle("is-hidden", tabName !== "login");
   document.getElementById("form-login").classList.toggle("is-hidden", tabName !== "login");
   document.getElementById("form-register").classList.toggle("is-hidden", tabName !== "register");
@@ -3206,8 +3222,8 @@ function validateNewAccountFields({ name, ra, email, password }) {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     errors.push({ el: emailEl, message: "Informe um e-mail válido." });
   }
-  if (password.length < 6) {
-    errors.push({ el: passEl, message: "A senha deve ter no mínimo 6 caracteres." });
+  if (password.length < 8) {
+    errors.push({ el: passEl, message: "A senha deve ter no mínimo 8 caracteres." });
   }
   return errors;
 }
@@ -4068,7 +4084,7 @@ function renderAgendar() {
   syncRescheduleBanner();
   if (ui.step === 1) renderStep1();
   if (ui.step === 2) renderStep2();
-  if (ui.step === 3) renderStep3();
+  if (ui.step === 3 && !ui.step3Completed) renderStep3();
   syncMobileChrome();
 }
 
@@ -4141,7 +4157,6 @@ function handleConfirmBooking(e) {
     }) : null;
     ui.highlightedBookingId = ui.lastCreatedBookingId;
     ui.step3Completed = true;
-    saveState();
     renderTopbar();
 
     const successTitle = document.getElementById("success-title");
@@ -4623,6 +4638,15 @@ function closeConfirmDialog() {
   lastConfirmTriggerEl = null;
 }
 
+function escapeIcsText(value) {
+  return String(value ?? "")
+    .replace(/\\/g, "\\\\")
+    .replace(/\r\n|\r|\n/g, "\\n")
+    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,");
+}
+
 function buildIcsEventLines(bk, slot, off, reminderMinutes) {
   const dateCompact = slot.dateIso.replaceAll("-", "");
   const [startRaw, endRaw] = slot.time.split(" - ");
@@ -4634,9 +4658,9 @@ function buildIcsEventLines(bk, slot, off, reminderMinutes) {
     `UID:${bk.id}@monitoraplus`,
     `DTSTART:${dateCompact}T${start}`,
     `DTEND:${dateCompact}T${end}`,
-    `SUMMARY:Monitoria - ${off.subject}`,
-    `DESCRIPTION:Protocolo ${bk.protocol} | ${off.monitor} | Dúvida: ${bk.topic}`,
-    `LOCATION:${off.location}`,
+    `SUMMARY:${escapeIcsText(`Monitoria - ${off.subject}`)}`,
+    `DESCRIPTION:${escapeIcsText(`Protocolo ${bk.protocol} | ${off.monitor} | Dúvida: ${bk.topic}`)}`,
+    `LOCATION:${escapeIcsText(off.location)}`,
   ];
 
   if (reminderMinutes > 0) {
@@ -4644,7 +4668,7 @@ function buildIcsEventLines(bk, slot, off, reminderMinutes) {
       "BEGIN:VALARM",
       `TRIGGER:-PT${reminderMinutes}M`,
       "ACTION:DISPLAY",
-      `DESCRIPTION:Lembrete de monitoria: ${off.subject} (${off.location})`,
+      `DESCRIPTION:${escapeIcsText(`Lembrete de monitoria: ${off.subject} (${off.location})`)}`,
       "END:VALARM"
     );
   }
@@ -5375,8 +5399,6 @@ function bindEvents() {
 
   // Central de Configurações & Tecnologia Assistiva
   document.getElementById("btn-open-settings-topbar")?.addEventListener("click", () => openSettingsModal("geral", false));
-  document.getElementById("btn-open-settings-landing")?.addEventListener("click", () => openSettingsModal("aparencia", false));
-  document.getElementById("btn-mobile-settings-landing")?.addEventListener("click", () => openSettingsModal("geral", false));
   document.getElementById("btn-settings-mobile-back")?.addEventListener("click", () => {
     document.querySelector(".settings-window")?.classList.remove("is-mobile-detail");
   });
@@ -5471,9 +5493,10 @@ function bindEvents() {
   document.getElementById("btn-settings-delete-account")?.addEventListener("click", confirmDeleteAccount);
 
   // Régua / Guia de leitura (acompanha cursor e foco de teclado)
+  const readingMaskEl = document.getElementById("reading-mask");
   const updateMaskY = (yPx) => {
-    if (!getPrefs().readingMask) return;
-    document.getElementById("reading-mask")?.style.setProperty("--mask-y", `${Math.round(yPx)}px`);
+    if (!getPrefs().readingMask || !readingMaskEl) return;
+    readingMaskEl.style.setProperty("--mask-y", `${Math.round(yPx)}px`);
   };
   document.addEventListener("pointermove", (e) => updateMaskY(e.clientY), { passive: true });
   document.addEventListener("focusin", (e) => {
@@ -5482,10 +5505,6 @@ function bindEvents() {
   });
 
   // Alternância entre Entrar e Criar conta
-  document.querySelectorAll("[data-auth-tab]").forEach((tab) => {
-    tab.addEventListener("click", () => setAuthTab(tab.dataset.authTab));
-  });
-
   document.getElementById("assaad-switch-line").addEventListener("click", (e) => {
     if (e.target.closest("#btn-link-to-register")) setAuthTab("register");
     if (e.target.closest("#btn-link-to-login")) setAuthTab("login");
@@ -5837,10 +5856,7 @@ function bindEvents() {
   window.visualViewport?.addEventListener("resize", handleStep3ViewportOrInput);
   window.addEventListener("resize", handleStep3ViewportOrInput);
   document.getElementById("btn-s3-switch-account").addEventListener("click", () => {
-    state.currentUserId = null;
-    saveState();
-    renderTopbar();
-    switchView("landing");
+    performLogout();
   });
 
   // Limpeza automática de erros inline ao digitar
@@ -5856,8 +5872,6 @@ function bindEvents() {
     formEl.addEventListener("input", clearTarget);
     formEl.addEventListener("change", clearTarget);
   });
-
-  document.getElementById("otp-grid")?.addEventListener("input", clearOtpErrors);
 
   document.getElementById("form-confirm-booking").addEventListener("submit", handleConfirmBooking);
   document.getElementById("btn-download-ics").addEventListener("click", (e) => {
@@ -6244,9 +6258,72 @@ function positionCustomPopover(trigger, popover) {
   positionFixedPopover(trigger, popover, 280, 248);
 }
 
+function buildCustomSelectOptions(selectEl, popover, trigger) {
+  popover.replaceChildren();
+  const optionBtns = [];
+  Array.from(selectEl.options).forEach((opt) => {
+    const optBtn = document.createElement("button");
+    optBtn.type = "button";
+    optBtn.className = "bc-select-option";
+    optBtn.setAttribute("role", "option");
+    optBtn.dataset.value = opt.value;
+    optBtn.setAttribute("aria-selected", String(opt.selected));
+
+    const textSpan = document.createElement("span");
+    textSpan.className = "bc-select-option-text";
+    textSpan.textContent = opt.textContent.trim();
+    optBtn.appendChild(textSpan);
+
+    const rightWrap = document.createElement("span");
+    rightWrap.className = "bc-select-option-right";
+
+    if (opt.dataset.badge) {
+      const badgeSpan = document.createElement("span");
+      badgeSpan.className = "bc-select-option-badge";
+      badgeSpan.textContent = opt.dataset.badge;
+      rightWrap.appendChild(badgeSpan);
+    }
+
+    const checkIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    checkIcon.setAttribute("viewBox", "0 0 24 24");
+    checkIcon.setAttribute("fill", "none");
+    checkIcon.setAttribute("stroke", "currentColor");
+    checkIcon.setAttribute("stroke-width", "2.5");
+    checkIcon.setAttribute("stroke-linecap", "round");
+    checkIcon.setAttribute("stroke-linejoin", "round");
+    checkIcon.setAttribute("aria-hidden", "true");
+    checkIcon.classList.add("bc-select-check");
+    checkIcon.innerHTML = `<polyline points="20 6 9 17 4 12"/>`;
+    rightWrap.appendChild(checkIcon);
+
+    optBtn.appendChild(rightWrap);
+
+    optBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      selectEl.value = opt.value;
+      syncCustomSelect(selectEl);
+      closeAllCustomSelects();
+      selectEl.dispatchEvent(new Event("change", { bubbles: true }));
+      trigger.focus();
+    });
+
+    popover.appendChild(optBtn);
+    optionBtns.push(optBtn);
+  });
+  return optionBtns;
+}
+
 function syncCustomSelect(selectEl) {
   const ctx = customSelectRegistry.get(selectEl);
   if (!ctx) return;
+
+  const opts = Array.from(selectEl.options);
+  const needsRebuild =
+    ctx.optionBtns.length !== opts.length ||
+    opts.some((opt, idx) => ctx.optionBtns[idx]?.dataset.value !== opt.value);
+  if (needsRebuild) {
+    ctx.optionBtns = buildCustomSelectOptions(selectEl, ctx.popover, ctx.trigger);
+  }
 
   const selectedOpt = selectEl.selectedOptions[0] || selectEl.options[0];
   if (selectedOpt) {
@@ -6323,56 +6400,13 @@ function upgradeCustomSelect(selectEl) {
   popover.setAttribute("role", "listbox");
   if (labelElRef?.id) popover.setAttribute("aria-labelledby", labelElRef.id);
 
-  const optionBtns = [];
-  Array.from(selectEl.options).forEach((opt) => {
-    const optBtn = document.createElement("button");
-    optBtn.type = "button";
-    optBtn.className = "bc-select-option";
-    optBtn.setAttribute("role", "option");
-    optBtn.dataset.value = opt.value;
-    optBtn.setAttribute("aria-selected", String(opt.selected));
-
-    const textSpan = document.createElement("span");
-    textSpan.className = "bc-select-option-text";
-    textSpan.textContent = opt.textContent.trim();
-    optBtn.appendChild(textSpan);
-
-    const rightWrap = document.createElement("span");
-    rightWrap.className = "bc-select-option-right";
-
-    if (opt.dataset.badge) {
-      const badgeSpan = document.createElement("span");
-      badgeSpan.className = "bc-select-option-badge";
-      badgeSpan.textContent = opt.dataset.badge;
-      rightWrap.appendChild(badgeSpan);
-    }
-
-    const checkIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    checkIcon.setAttribute("viewBox", "0 0 24 24");
-    checkIcon.setAttribute("fill", "none");
-    checkIcon.setAttribute("stroke", "currentColor");
-    checkIcon.setAttribute("stroke-width", "2.5");
-    checkIcon.setAttribute("stroke-linecap", "round");
-    checkIcon.setAttribute("stroke-linejoin", "round");
-    checkIcon.setAttribute("aria-hidden", "true");
-    checkIcon.classList.add("bc-select-check");
-    checkIcon.innerHTML = `<polyline points="20 6 9 17 4 12"/>`;
-    rightWrap.appendChild(checkIcon);
-
-    optBtn.appendChild(rightWrap);
-
-    optBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      selectEl.value = opt.value;
-      syncCustomSelect(selectEl);
-      closeAllCustomSelects();
-      selectEl.dispatchEvent(new Event("change", { bubbles: true }));
-      trigger.focus();
-    });
-
-    popover.appendChild(optBtn);
-    optionBtns.push(optBtn);
-  });
+  const ctx = {
+    wrap,
+    trigger,
+    labelEl: labelSpan,
+    popover,
+    optionBtns: buildCustomSelectOptions(selectEl, popover, trigger),
+  };
 
   // Posiciona o select nativo oculto dentro do wrapper
   selectEl.classList.add("bc-select-native-hidden");
@@ -6396,7 +6430,7 @@ function upgradeCustomSelect(selectEl) {
     popover.style.visibility = "";
 
     if (viaKeyboard) {
-      const activeOpt = popover.querySelector('[aria-selected="true"]') || optionBtns[0];
+      const activeOpt = popover.querySelector('[aria-selected="true"]') || ctx.optionBtns[0];
       activeOpt?.focus();
     }
   };
@@ -6418,21 +6452,23 @@ function upgradeCustomSelect(selectEl) {
   });
 
   popover.addEventListener("keydown", (e) => {
-    const curIdx = optionBtns.indexOf(document.activeElement);
+    const btns = ctx.optionBtns;
+    if (!btns.length) return;
+    const curIdx = btns.indexOf(document.activeElement);
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      const next = optionBtns[(curIdx + 1) % optionBtns.length];
+      const next = btns[(curIdx + 1) % btns.length];
       next?.focus();
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      const prev = optionBtns[(curIdx - 1 + optionBtns.length) % optionBtns.length];
+      const prev = btns[(curIdx - 1 + btns.length) % btns.length];
       prev?.focus();
     } else if (e.key === "Home") {
       e.preventDefault();
-      optionBtns[0]?.focus();
+      btns[0]?.focus();
     } else if (e.key === "End") {
       e.preventDefault();
-      optionBtns[optionBtns.length - 1]?.focus();
+      btns[btns.length - 1]?.focus();
     } else if (e.key === "Escape") {
       e.preventDefault();
       closeAllCustomSelects();
@@ -6444,7 +6480,7 @@ function upgradeCustomSelect(selectEl) {
 
   selectEl.addEventListener("change", () => syncCustomSelect(selectEl));
 
-  customSelectRegistry.set(selectEl, { wrap, trigger, labelEl: labelSpan, popover, optionBtns });
+  customSelectRegistry.set(selectEl, ctx);
   syncCustomSelect(selectEl);
 }
 
@@ -6496,9 +6532,17 @@ function formatCustomDateLabel(iso) {
 function upgradeCustomDatePicker(inputEl) {
   if (!inputEl || customDateRegistry.has(inputEl)) return;
 
-  const minIso = inputEl.getAttribute("min") || "2026-11-18";
-  const maxIso = inputEl.getAttribute("max") || "2026-12-31";
-  const initialParts = parseIsoDateParts(inputEl.value) || parseIsoDateParts(minIso) || { year: 2026, month: 10, day: 28 };
+  const today = new Date();
+  const minIso = formatIsoFromParts(today.getFullYear(), today.getMonth(), today.getDate());
+  const maxDate = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 365);
+  const maxIso = formatIsoFromParts(maxDate.getFullYear(), maxDate.getMonth(), maxDate.getDate());
+  inputEl.setAttribute("min", minIso);
+  inputEl.setAttribute("max", maxIso);
+  if (!inputEl.value || inputEl.value < minIso || inputEl.value > maxIso) {
+    const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+    inputEl.value = formatIsoFromParts(tomorrow.getFullYear(), tomorrow.getMonth(), tomorrow.getDate());
+  }
+  const initialParts = parseIsoDateParts(inputEl.value) || parseIsoDateParts(minIso);
   let viewYear = initialParts.year;
   let viewMonth = initialParts.month;
 
@@ -6746,10 +6790,57 @@ function initCustomSelects() {
   document.querySelectorAll('select[data-custom-select="true"]').forEach(upgradeCustomSelect);
   initCustomDatePickers();
 
+  let scrollRafId = null;
   window.addEventListener(
     "scroll",
     (e) => {
       if (e.target?.closest?.(".bc-select-popover") || e.target?.closest?.(".bc-date-popover")) return;
+      if (scrollRafId) return;
+      scrollRafId = requestAnimationFrame(() => {
+        scrollRafId = null;
+        const openWrap = document.querySelector(".bc-select-wrap.is-open");
+        if (openWrap) {
+          const trigger = openWrap.querySelector(".bc-select-trigger");
+          const popover = openWrap._bcPopover;
+          if (trigger && popover) positionCustomPopover(trigger, popover);
+        }
+        const openDate = document.querySelector(".bc-date-wrap.is-open");
+        if (openDate) {
+          const trigger = openDate.querySelector(".bc-date-trigger");
+          const popover = openDate._bcDatePopover;
+          if (trigger && popover) positionFixedPopover(trigger, popover, 286, 340);
+        }
+      });
+    },
+    { capture: true, passive: true }
+  );
+
+  let resizeRafId = null;
+  window.addEventListener("resize", () => {
+    if (resizeRafId) return;
+    resizeRafId = requestAnimationFrame(() => {
+      resizeRafId = null;
+      clearToastWidthMorph(document.getElementById("toast"));
+      if (getPrefs().vlibras) positionVlibrasShadowAccess();
+      syncSearchPlaceholder();
+      if (ui.activeView === "agendar") renderStepper();
+      if (window.innerWidth > 768) {
+        closeMonitorSlotSheet(false);
+        closeStep1FiltersSheet(false);
+      }
+      if (window.innerWidth <= 768 && ui.activeSettingsTab === "atalhos") {
+        setSettingsTab("geral");
+      }
+      syncAllSlidingIndicators(true);
+      const dd = document.getElementById("profile-dropdown");
+      if (dd && !dd.classList.contains("is-hidden")) {
+        const wantMobile = isMobileSheetViewport();
+        if (wantMobile !== dd.classList.contains("is-mobile-sheet")) {
+          openProfileMenu();
+        }
+      }
+      syncMobileChrome();
+      syncBodyScrollLock();
       const openWrap = document.querySelector(".bc-select-wrap.is-open");
       if (openWrap) {
         const trigger = openWrap.querySelector(".bc-select-trigger");
@@ -6762,44 +6853,7 @@ function initCustomSelects() {
         const popover = openDate._bcDatePopover;
         if (trigger && popover) positionFixedPopover(trigger, popover, 286, 340);
       }
-    },
-    true
-  );
-
-  window.addEventListener("resize", () => {
-    clearToastWidthMorph(document.getElementById("toast"));
-    if (getPrefs().vlibras) positionVlibrasShadowAccess();
-    syncSearchPlaceholder();
-    if (ui.activeView === "agendar") renderStepper();
-    if (window.innerWidth > 768) {
-      closeMonitorSlotSheet(false);
-      closeStep1FiltersSheet(false);
-    }
-    if (window.innerWidth <= 768 && ui.activeSettingsTab === "atalhos") {
-      setSettingsTab("geral");
-    }
-    syncAllSlidingIndicators(true);
-    const dd = document.getElementById("profile-dropdown");
-    if (dd && !dd.classList.contains("is-hidden")) {
-      const wantMobile = isMobileSheetViewport();
-      if (wantMobile !== dd.classList.contains("is-mobile-sheet")) {
-        openProfileMenu();
-      }
-    }
-    syncMobileChrome();
-    syncBodyScrollLock();
-    const openWrap = document.querySelector(".bc-select-wrap.is-open");
-    if (openWrap) {
-      const trigger = openWrap.querySelector(".bc-select-trigger");
-      const popover = openWrap._bcPopover;
-      if (trigger && popover) positionCustomPopover(trigger, popover);
-    }
-    const openDate = document.querySelector(".bc-date-wrap.is-open");
-    if (openDate) {
-      const trigger = openDate.querySelector(".bc-date-trigger");
-      const popover = openDate._bcDatePopover;
-      if (trigger && popover) positionFixedPopover(trigger, popover, 286, 340);
-    }
+    });
   });
 }
 
@@ -6820,9 +6874,17 @@ document.getElementById("btn-api-retry").addEventListener("click", () => runApiA
   }
 }));
 async function refreshOnReturn() {
-  if (document.hidden || !getCurrentUser() || pendingApiActions.size || Date.now() - lastRemoteRefresh < 15000) return;
+  if (
+    document.hidden ||
+    !getCurrentUser() ||
+    ui.activeView === "landing" ||
+    pendingApiActions.size ||
+    Date.now() - lastRemoteRefresh < 15000
+  ) {
+    return;
+  }
   await refreshSafely();
-  renderCurrentData();
+  renderCurrentData({ silent: true });
 }
 window.addEventListener("focus", refreshOnReturn);
 document.addEventListener("visibilitychange", refreshOnReturn);

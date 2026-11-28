@@ -4,18 +4,19 @@ services:
   api:
     build: .
     env_file:
-    - .env
-    
+      - .env
     restart: unless-stopped
     ports:
-    - "127.0.0.1:8000:8000"
-    mem_limit: 320m
+      - "127.0.0.1:8000:8000"
+    mem_limit: 280m
     cpus: 0.75
-
     depends_on:
       db:
         condition: service_healthy
-    command: gunicorn -w 2 --threads 2 --access-logfile - --error-logfile - -b 0.0.0.0:8000 "app_factory:create_app()"
+    command: >-
+      gunicorn -w 1 --threads 4 --worker-tmp-dir /dev/shm
+      --timeout 30 --graceful-timeout 15 --max-requests 1000 --max-requests-jitter 100
+      --access-logfile - --error-logfile - -b 0.0.0.0:8000 "app_factory:create_app()"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
       interval: 30s
@@ -33,6 +34,18 @@ services:
     restart: unless-stopped
     mem_limit: 256m
     cpus: 0.5
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - effective_cache_size=128MB
+      - -c
+      - max_connections=25
     environment:
       POSTGRES_DB: monitora
       POSTGRES_USER: postgres
@@ -47,7 +60,6 @@ services:
       options:
         max-size: "5m"
         max-file: "2"
-    
     volumes:
       - postgres_data:/var/lib/postgresql/data
 

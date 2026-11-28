@@ -3,29 +3,57 @@ from datetime import datetime
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from api.common import MONITOR_NAMES_SQL, ServiceError, clean_text, now_local, transactional
+from api.common import ServiceError, clean_text, now_local, transactional
 from api.slots.services import SlotService
 from extensions import db
 
 STATUSES = ["Confirmado", "Concluído", "Cancelado"]
 TOPIC_MIN, TOPIC_MAX = 4, 180
+MAX_ACTIVE_BOOKINGS = 4
 
 # Mudanças de status permitidas, por quem faz a ação.
 OWNER_TRANSITIONS = {("Confirmado", "Cancelado"), ("Cancelado", "Confirmado")}  # cancelar / desfazer
 MONITOR_TRANSITIONS = {("Confirmado", "Concluído"), ("Concluído", "Confirmado")}  # concluir / desfazer
 ALL_TRANSITIONS = OWNER_TRANSITIONS | MONITOR_TRANSITIONS
 
-BOOKING_SELECT = f"""
+_MONITOR_CTE = """
+    WITH monitor_agg AS (
+        SELECT offering_id, array_agg(name ORDER BY name) AS monitors
+        FROM users
+        WHERE role = 'monitor' AND offering_id IS NOT NULL
+        GROUP BY offering_id
+    )
+"""
+
+BOOKING_SELECT_WITH_STUDENT = (
+    _MONITOR_CTE
+    + """
     SELECT b.id, b.protocol, b.status, b.topic, b.created_at,
            s.id AS slot_id, s.date, s.start_time, s.end_time, s.capacity,
            o.id AS offering_id, o.subject, o.short_subject, o.title, o.location, o.short_location,
-           {MONITOR_NAMES_SQL} AS monitors,
+           COALESCE(ma.monitors, CAST('{}' AS text[])) AS monitors,
            u.id AS student_id, u.name AS student_name, u.ra AS student_ra
     FROM bookings b
     JOIN slots s ON s.id = b.slot_id
     JOIN offerings o ON o.id = s.offering_id
     JOIN users u ON u.id = b.student_id
+    LEFT JOIN monitor_agg ma ON ma.offering_id = o.id
 """
+)
+
+BOOKING_SELECT_OWN = (
+    _MONITOR_CTE
+    + """
+    SELECT b.id, b.protocol, b.status, b.topic, b.created_at,
+           s.id AS slot_id, s.date, s.start_time, s.end_time, s.capacity,
+           o.id AS offering_id, o.subject, o.short_subject, o.title, o.location, o.short_location,
+           COALESCE(ma.monitors, CAST('{}' AS text[])) AS monitors
+    FROM bookings b
+    JOIN slots s ON s.id = b.slot_id
+    JOIN offerings o ON o.id = s.offering_id
+    LEFT JOIN monitor_agg ma ON ma.offering_id = o.id
+"""
+)
 
 
 def _to_int(value) -> int | None:
@@ -69,10 +97,19 @@ class ScheduleService:
 
     @staticmethod
     def _fetch(booking_id: int, include_student: bool = False) -> dict:
+        base_sql = BOOKING_SELECT_WITH_STUDENT if include_student else BOOKING_SELECT_OWN
         row = db.session.execute(
-            text(BOOKING_SELECT + " WHERE b.id = :id"), {"id": booking_id}
+            text(base_sql + " WHERE b.id = :id"), {"id": booking_id}
         ).mappings().one()
         return ScheduleService._serialize(row, include_student)
+
+    @staticmethod
+    def _lock_user_bookings(user_id: int) -> None:
+        """Serializa operações de reserva do mesmo usuário (ordem global: user -> booking -> slot)."""
+        db.session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext('monitora_user_booking:' || CAST(:u AS text)))"),
+            {"u": user_id},
+        )
 
     @staticmethod
     def _lock_slot(slot_id: int):
@@ -95,6 +132,24 @@ class ScheduleService:
         ).scalar()
 
     @staticmethod
+    def _active_future_count(user_id: int, ignore_booking_id: int | None = None) -> int:
+        now = now_local()
+        sql = """
+            SELECT COUNT(*)
+            FROM bookings b
+            JOIN slots s ON s.id = b.slot_id
+            WHERE b.student_id = :u
+              AND b.status = 'Confirmado'
+              AND s.date >= :today
+              AND (s.date + s.start_time) > :now
+        """
+        params: dict = {"u": user_id, "today": now.date(), "now": now}
+        if ignore_booking_id is not None:
+            sql += " AND b.id <> :ign"
+            params["ign"] = ignore_booking_id
+        return db.session.execute(text(sql), params).scalar() or 0
+
+    @staticmethod
     def _has_conflict(user_id: int, slot, ignore_booking_id: int | None = None) -> bool:
         sql = """
             SELECT 1 FROM bookings b JOIN slots s ON s.id = b.slot_id
@@ -114,15 +169,22 @@ class ScheduleService:
         ignore_booking_id: int | None = None,
         check_future: bool = True,
         check_conflict: bool = True,
+        check_limit: bool = True,
     ) -> None:
-        """Regras para ocupar uma vaga. O slot já deve estar travado (FOR UPDATE)."""
+        """Regras para ocupar uma vaga. O usuário e o slot já devem estar travados."""
         if check_future and datetime.combine(slot["date"], slot["start_time"]) <= now_local():
             raise ServiceError("Este horário já passou. Escolha outro.", 409)
 
         if ScheduleService._occupied(slot["id"]) >= slot["capacity"]:
             raise ServiceError("As vagas deste horário acabaram de ser preenchidas.", 409)
 
-        if (check_conflict and ScheduleService._has_conflict(user_id, slot, ignore_booking_id)):
+        if check_limit and ScheduleService._active_future_count(user_id, ignore_booking_id) >= MAX_ACTIVE_BOOKINGS:
+            raise ServiceError(
+                f"Você atingiu o limite de {MAX_ACTIVE_BOOKINGS} agendamentos ativos simultâneos.",
+                409,
+            )
+
+        if check_conflict and ScheduleService._has_conflict(user_id, slot, ignore_booking_id):
             fields = SlotService.time_fields(slot["date"], slot["start_time"], slot["end_time"])
             raise ServiceError(
                 f"Você já possui um atendimento confirmado em {fields['day_name']} às {fields['start_time']}.",
@@ -138,34 +200,37 @@ class ScheduleService:
 
     # ---------- consultas ----------
     @staticmethod
-    def list_mine(user_id: int, status: str | None = None) -> list[dict]:
+    def list_mine(user_id: int, status: str | None = None, limit: int = 200, offset: int = 0) -> list[dict]:
         if status and status not in STATUSES:
             raise ServiceError("Status inválido.", 422, {"status": "Use: " + ", ".join(STATUSES) + "."})
 
-        sql = BOOKING_SELECT + " WHERE b.student_id = :u"
-        params: dict = {"u": user_id}
+        sql = BOOKING_SELECT_OWN + " WHERE b.student_id = :u"
+        params: dict = {"u": user_id, "limit": limit, "offset": offset}
         if status:
             sql += " AND b.status = :st"
             params["st"] = status
         sql += """
             ORDER BY CASE b.status WHEN 'Confirmado' THEN 0 WHEN 'Concluído' THEN 1 ELSE 2 END,
                      b.created_at DESC, b.id DESC
+            LIMIT :limit OFFSET :offset
         """
         rows = db.session.execute(text(sql), params).mappings().all()
         return [ScheduleService._serialize(r) for r in rows]
 
     @staticmethod
-    def list_for_monitor(user: dict, scope: str | None = None) -> list[dict]:
+    def list_for_monitor(user: dict, scope: str | None = None, limit: int = 200, offset: int = 0) -> list[dict]:
         """Painel do monitor: agendamentos de toda a disciplina dele."""
         scope = scope or "active"
         if scope not in ("active", "all"):
             raise ServiceError("Escopo inválido.", 422, {"scope": "Use 'active' ou 'all'."})
 
-        sql = BOOKING_SELECT + " WHERE s.offering_id = :off"
+        sql = BOOKING_SELECT_WITH_STUDENT + " WHERE s.offering_id = :off"
         if scope == "active":
             sql += " AND b.status = 'Confirmado'"
-        sql += " ORDER BY b.created_at DESC, b.id DESC"
-        rows = db.session.execute(text(sql), {"off": user["offering_id"]}).mappings().all()
+        sql += " ORDER BY b.created_at DESC, b.id DESC LIMIT :limit OFFSET :offset"
+        rows = db.session.execute(
+            text(sql), {"off": user["offering_id"], "limit": limit, "offset": offset}
+        ).mappings().all()
         return [ScheduleService._serialize(r, include_student=True) for r in rows]
 
     # ---------- ações ----------
@@ -182,9 +247,14 @@ class ScheduleService:
         if errors:
             raise ServiceError("Dados inválidos. Corrija os campos destacados.", 422, errors)
 
+        # Ordem global fixa de locks: user advisory lock -> slot lock
+        ScheduleService._lock_user_bookings(user["id"])
         slot = ScheduleService._lock_slot(slot_id)
         if not slot:
             raise ServiceError("Horário não encontrado.", 404)
+
+        if user["role"] == "monitor" and slot["offering_id"] == user["offering_id"]:
+            raise ServiceError("Monitores não podem agendar horários da própria disciplina.", 403)
 
         ScheduleService._ensure_bookable(user["id"], slot)
 
@@ -202,8 +272,8 @@ class ScheduleService:
                 ),
                 {"p": protocol, "u": user["id"], "s": slot_id, "t": topic},
             ).scalar()
-        except IntegrityError:
-            raise ServiceError("Você já possui um agendamento confirmado neste horário.", 409)
+        except IntegrityError as err:
+            raise ServiceError("Você já possui um agendamento confirmado neste horário.", 409) from err
 
         return ScheduleService._fetch(booking_id)
 
@@ -223,10 +293,11 @@ class ScheduleService:
         if errors:
             raise ServiceError("Dados inválidos. Corrija os campos destacados.", 422, errors)
 
+        ScheduleService._lock_user_bookings(user["id"])
         booking = db.session.execute(
             text(
                 """
-                SELECT b.id, b.status, b.slot_id, b.topic, s.offering_id
+                SELECT b.id, b.status, b.slot_id, b.topic, s.offering_id, s.date, s.start_time
                 FROM bookings b JOIN slots s ON s.id = b.slot_id
                 WHERE b.id = :id AND b.student_id = :u
                 FOR UPDATE OF b
@@ -238,6 +309,8 @@ class ScheduleService:
             raise ServiceError("Agendamento não encontrado.", 404)
         if booking["status"] != "Confirmado":
             raise ServiceError("Só é possível reagendar agendamentos confirmados.", 409)
+        if datetime.combine(booking["date"], booking["start_time"]) <= now_local():
+            raise ServiceError("Não é possível reagendar um atendimento cujo horário já passou.", 409)
         if new_slot_id == booking["slot_id"]:
             raise ServiceError(
                 "Selecione um horário diferente do atual para reagendar.",
@@ -262,8 +335,8 @@ class ScheduleService:
                 text("UPDATE bookings SET slot_id = :s, topic = :t WHERE id = :id"),
                 {"s": new_slot_id, "t": topic if topic is not None else booking["topic"], "id": booking_id},
             )
-        except IntegrityError:
-            raise ServiceError("Você já possui um agendamento confirmado neste horário.", 409)
+        except IntegrityError as err:
+            raise ServiceError("Você já possui um agendamento confirmado neste horário.", 409) from err
 
         return ScheduleService._fetch(booking_id)
 
@@ -277,10 +350,13 @@ class ScheduleService:
                 "Status inválido.", 422, {"status": "Use: " + ", ".join(STATUSES) + "."}
             )
 
+        # Adquire advisory lock antes de travar booking/slot quando o próprio dono alterar status
+        ScheduleService._lock_user_bookings(user["id"])
+
         booking = db.session.execute(
             text(
                 """
-                SELECT b.id, b.status, b.student_id, b.slot_id, s.offering_id
+                SELECT b.id, b.status, b.student_id, b.slot_id, s.offering_id, s.date, s.start_time
                 FROM bookings b JOIN slots s ON s.id = b.slot_id
                 WHERE b.id = :id
                 FOR UPDATE OF b
@@ -315,6 +391,11 @@ class ScheduleService:
         if transition not in allowed:
             raise ServiceError("Você não tem permissão para esta mudança de status.", 403)
 
+        if transition == ("Confirmado", "Cancelado") and datetime.combine(
+            booking["date"], booking["start_time"]
+        ) <= now_local():
+            raise ServiceError("Não é possível cancelar um atendimento cujo horário já passou.", 409)
+
         if new_status == "Confirmado":
             slot = ScheduleService._lock_slot(booking["slot_id"])
             if not slot:
@@ -325,14 +406,14 @@ class ScheduleService:
             else:
                 # Monitor desfez uma conclusão: só precisa haver vaga (o horário pode já ter passado).
                 ScheduleService._ensure_bookable(
-                    booking["student_id"], slot, check_future=False, check_conflict=False
+                    booking["student_id"], slot, check_future=False, check_conflict=False, check_limit=False
                 )
 
         try:
             db.session.execute(
                 text("UPDATE bookings SET status = :s WHERE id = :id"), {"s": new_status, "id": booking_id}
             )
-        except IntegrityError:
-            raise ServiceError("Já existe um agendamento confirmado seu neste horário.", 409)
+        except IntegrityError as err:
+            raise ServiceError("Já existe um agendamento confirmado seu neste horário.", 409) from err
 
         return ScheduleService._fetch(booking_id, include_student=is_monitor)

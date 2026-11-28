@@ -1,7 +1,7 @@
 from flask import Blueprint, g, jsonify
 from flask_jwt_extended import get_csrf_token, get_jwt, set_access_cookies, unset_jwt_cookies
 
-from api.common import get_json_body
+from api.common import check_auth_origin, check_rate_limit, get_json_body
 
 from .guards import auth_required
 from .services import AuthService
@@ -18,6 +18,8 @@ def providers():
 
 @bp.post("/google")
 def google_login():
+    check_auth_origin()
+    check_rate_limit("auth_google", max_requests=15, window_seconds=60)
     result = AuthService.authenticate_google(get_json_body())
     if result.get("needs_onboarding"):
         response = jsonify(result)
@@ -34,6 +36,8 @@ def google_login():
 
 @bp.post("/google/complete")
 def google_complete():
+    check_auth_origin()
+    check_rate_limit("auth_google_complete", max_requests=10, window_seconds=60)
     user, token = AuthService.complete_google_registration(get_json_body())
     response = jsonify({"user": user, "csrf_token": get_csrf_token(token)})
     response.headers["Cache-Control"] = "no-store"
@@ -43,6 +47,8 @@ def google_complete():
 
 @bp.post("/gennera")
 def gennera_login():
+    check_auth_origin()
+    check_rate_limit("auth_gennera", max_requests=10, window_seconds=60)
     user, token = AuthService.authenticate_gennera(get_json_body())
     response = jsonify({"user": user, "csrf_token": get_csrf_token(token)})
     response.headers["Cache-Control"] = "no-store"
@@ -52,6 +58,8 @@ def gennera_login():
 
 @bp.post("/register")
 def register():
+    check_auth_origin()
+    check_rate_limit("auth_register", max_requests=10, window_seconds=60)
     user, token = AuthService.register(get_json_body())
     response = jsonify({"user": user, "csrf_token": get_csrf_token(token)})
     response.headers["Cache-Control"] = "no-store"
@@ -61,7 +69,12 @@ def register():
 
 @bp.post("/login")
 def login():
-    user, token = AuthService.login(get_json_body())
+    check_auth_origin()
+    check_rate_limit("auth_login_ip", max_requests=30, window_seconds=60)
+    body = get_json_body()
+    ident_key = str(body.get("identifier") or "").strip().lower()[:64]
+    check_rate_limit("auth_login", max_requests=15, window_seconds=60, key_suffix=ident_key)
+    user, token = AuthService.login(body)
     response = jsonify({"user": user, "csrf_token": get_csrf_token(token)})
     response.headers["Cache-Control"] = "no-store"
     set_access_cookies(response, token)
@@ -71,7 +84,9 @@ def login():
 @bp.post("/logout")
 @auth_required
 def logout():
+    AuthService.revoke_tokens(g.current_user["id"])
     response = jsonify({"message": "Sessão encerrada."})
+    response.headers["Cache-Control"] = "no-store"
     unset_jwt_cookies(response)
     return response
 
@@ -89,5 +104,6 @@ def me():
 def delete_me():
     AuthService.delete_account(g.current_user["id"])
     response = jsonify({"message": "Conta e dados removidos."})
+    response.headers["Cache-Control"] = "no-store"
     unset_jwt_cookies(response)
     return response

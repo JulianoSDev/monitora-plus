@@ -1,164 +1,102 @@
-# Monitora+ · Backend (Flask + PostgreSQL)
+# Backend do Monitora+ (Flask + PostgreSQL 17)
 
-API do sistema de agendamento de monitorias. JWT em cookie `HttpOnly` + proteção CSRF, SQL puro com `text()`.
+API REST do sistema de agendamento de monitorias acadêmicas. Utiliza SQL parametrizado explícito (`sqlalchemy.text`), migrations Alembic, sessões em cookies `HttpOnly` com JWT + CSRF e revogação server-side no logout.
 
-Deploy na VPS existente, HTTPS temporário sem domínio e testes isolados:
-veja [DEPLOY.md](DEPLOY.md).
+---
 
 ## Estrutura
 
-```
+```text
 backend/
-├── app_factory.py     # create_app(): extensões, CORS, blueprint pai, handlers de erro JSON
-├── extensions.py      # db, jwt, bcrypt, cors
-├── models.py          # User, Offering, Slot, Booking
-├── seed.py            # cria as tabelas + as 6 disciplinas e seus códigos
+├── app_factory.py        # App factory, pool PG, CORS, headers de segurança, handlers JSON
+├── extensions.py         # Instâncias db, jwt, bcrypt, cors, migrate
+├── models.py             # Schema de referência sincronizado com Alembic
+├── seed.py               # Carga idempotente das 6 disciplinas (sem db.create_all por padrão)
+├── wsgi_local.py         # Entrypoint Waitress local (opcional para Windows)
+├── migrations/           # 5 revisões Alembic (schema inicial até índices RC 1.0 + token_version)
+├── scripts/
+│   ├── create_env.py     # Gera .env seguro com permissão 0600 (nunca sobrescreve)
+│   └── seed_demo_offline.py # Carga fictícia opt-in para demonstração local offline
+├── tests/
+│   ├── test_backend.py               # Regressões de integração e concorrência
+│   └── test_security_and_regressions.py # Segurança, isolamento, rate limit e Hypothesis PBT
 └── api/
-    ├── __init__.py    # blueprint pai (/api) que registra as filhas
-    ├── common.py      # ServiceError, helpers e constantes compartilhadas
-    ├── auth/          # routes.py (blueprint) + services.py (AuthService) + guards.py
-    ├── offerings/     # disciplinas
-    ├── slots/         # horários publicados pelos monitores
-    ├── schedules/     # agendamentos
-
+    ├── __init__.py       # Blueprint /api + GET /api/health
+    ├── common.py         # clean_text, get_json_body (strict JSON), paginação, Origin check, rate limiter
+    ├── auth/             # Cadastro, login, logout (revogação JWT), Google OAuth, Gennera, /me
+    ├── offerings/        # Disciplinas com monitores e contagem de vagas futuras (CTEs)
+    ├── slots/            # Horários futuros, publicação por monitor e soft-delete seguro
+    ├── schedules/        # Agendamentos, reagendamento, status, bloqueio de choque (advisory lock)
+    └── prefs/            # Sincronização de preferências visuais/acessibilidade por conta (JSONB)
 ```
 
-Regra do projeto: `routes.py` só lê a requisição e chama `Classe.metodo(...)`. Validação, regras e SQL ficam em `services.py`.
+---
 
-## Rodando
+## Execução Local (HTTP)
+
+1. Crie o banco PostgreSQL (ex.: `createdb monitora`) e configure `backend/.env` a partir de `backend/.env.example`, usando `SQLALCHEMY_DATABASE_URI` apontando para `127.0.0.1:5432`, `JWT_COOKIE_SECURE=False`, `JWT_COOKIE_SAMESITE=Lax` e `SERVE_FRONTEND=True`.
+2. Instale dependências, rode migrations e seed:
 
 ```bash
-python -m venv venv
-venv\Scripts\activate            # Windows  (Linux/Mac: source venv/bin/activate)
+cd backend
+python -m venv .venv
+# ative o venv
 pip install -r requirements.txt
-
-copy .env.example .env           # e edite (DATABASE_URL, JWT_SECRET_KEY, CORS_ORIGINS)
-# Em HTTP local: JWT_COOKIE_SECURE=False, JWT_COOKIE_SAMESITE=Lax,
-# SQLALCHEMY_DATABASE_URI com host localhost e credenciais do seu PostgreSQL.
-python seed.py                   # cria as tabelas e grava as disciplinas
-flask --app app_factory run      # ou: python app_factory.py, ISSO PARA TESTES, EM PRODUÇÃO USE UM SERVIDOR WSGI!!!
+flask --app "app_factory:create_app()" db upgrade
+python seed.py
 ```
 
-- A URL do banco usa o psycopg 3: `postgresql+psycopg://usuario:senha@host:5432/banco`.
-- `python seed.py` pode rodar quantas vezes quiser. Ele **não** sobrescreve os códigos de professor já gravados; use `python seed.py --update-codes` para isso.
-- Os códigos do `seed.py` (`IHC026`, `ESW026`, ...) são os do protótipo. Troque antes de publicar.
-- Tabelas são criadas com `db.create_all()`; ele não altera tabelas já existentes. Para mudar colunas depois, use SQL ou Flask-Migrate.
+3. Suba a API na porta **8000** (mesma porta esperada pelo frontend em `localhost`):
 
-## Autenticação (cookie + CSRF)
-
-No `login`/`register` a API define dois cookies:
-
-| Cookie | HttpOnly | Para quê |
-|---|---|---|
-| `access_token_cookie` | sim | o JWT (o JS não lê) |
-| `csrf_access_token` | **não** | valor que o front copia para o header |
-
-Regras para o front:
-1. Todo `fetch` usa `credentials: "include"`.
-2. `POST`, `PUT`, `PATCH` e `DELETE` autenticados (incluindo logout) precisam do header `X-CSRF-TOKEN`. Use `csrf_token` retornado no JSON por login/cadastro e `/auth/me`. `GET` não precisa. Em outro domínio, o JS não consegue ler o cookie `csrf_access_token`.
-3. `401` = sem sessão / expirada (mandar para o login). `403` = sem permissão **ou** CSRF ausente.
-4. O token vale 8 horas (`JWT_EXPIRES_HOURS`), sem refresh.
-
-```js
-const API = "/api"; // em desenvolvimento: "http://localhost:5000/api"
-
-let csrfToken; // restaurado no JSON de GET /auth/me após recarregar
-
-async function api(path, { method = "GET", body } = {}) {
-  const res = await fetch(API + path, {
-    method,
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...(method !== "GET" && csrfToken ? { "X-CSRF-TOKEN": csrfToken } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const data = res.status === 204 ? {} : await res.json();
-  if (!res.ok) throw Object.assign(new Error(data.error || "Erro"), { status: res.status, fields: data.fields || {} });
-  if (data.csrf_token) csrfToken = data.csrf_token;
-  return data;
-}
+```bash
+python app_factory.py
+# ou: flask --app "app_factory:create_app()" run --host 127.0.0.1 --port 8000
 ```
 
-Em desenvolvimento com o front em outra porta (Live Server), use `localhost` nos dois lados (não misture `127.0.0.1` com `localhost`) e coloque a origem do front em `CORS_ORIGINS`. Na VPS, com nginx servindo o front e repassando `/api` ao Flask, não precisa de CORS; ligue `JWT_COOKIE_SECURE=True` (HTTPS).
+---
 
-## Formato dos erros
+## Autenticação, CSRF e Headers
 
-```json
-{ "error": "mensagem geral", "fields": { "email": "mensagem do campo" } }
-```
+- O JWT trafega exclusivamente em cookie `HttpOnly` (`access_token_cookie`) com claim `tv` (`token_version`).
+- `POST /api/auth/logout` incrementa `token_version` no banco, revogando imediatamente o JWT no servidor.
+- Rotas de escrita (`POST`, `PUT`, `PATCH`, `DELETE`) autenticadas exigem header `X-CSRF-TOKEN` (retornado em `csrf_token` no JSON de `/auth/login`, `/auth/register`, `/auth/google` e `/auth/me`).
+- Requisições com corpo exigem `Content-Type: application/json` (`415` caso contrário, prevenindo Login CSRF) e respeitam limite de **64 KB** (`413` JSON).
+- Todos os erros HTTP (`400`, `401`, `403`, `404`, `405`, `413`, `415`, `429`, `500`) retornam JSON com `{"error": "..."}`.
 
-`fields` vem nas validações e usa os nomes dos campos do corpo da requisição, para o front destacar o input certo. Códigos: `422` validação · `401` login/sessão · `403` permissão/código de professor/CSRF · `404` não encontrado · `409` conflito (duplicado, vaga esgotada, choque de horário).
+---
 
-Use as URLs sem barra final ou com; as duas funcionam.
+## Endpoints
 
-## Rotas
+### Saúde
+- `GET /api/health` → `200 {"status": "ok"}` ou `503 {"status": "unavailable"}`.
 
-Todas com prefixo `/api`. 🔒 = exige cookie de sessão · 🎓 = só monitor.
+### Autenticação (`/api/auth`)
+- `GET /api/auth/providers` — status público de `google` (`enabled`, `client_id`) e `gennera` (`enabled`).
+- `POST /api/auth/register` — cria `student` ou `monitor` (mínimo 8 caracteres na senha; monitor exige `offering_id` e `professor_code`).
+- `POST /api/auth/login` — autentica por matrícula ou e-mail + senha; retorna `{user, csrf_token}`.
+- `POST /api/auth/google` — valida ID Token do Google (com cache de certificados e proteção contra pre-hijacking); retorna sessão ou `needs_onboarding` + `onboarding_token`.
+- `POST /api/auth/google/complete` — finaliza cadastro após onboarding Google.
+- `POST /api/auth/gennera` — conector institucional (retorna `503`/`501` até homologação com credenciais da TI).
+- `POST /api/auth/logout` *(autenticado + CSRF)* — revoga JWT no servidor e remove cookies.
+- `GET /api/auth/me` *(autenticado)* — retorna `{user, csrf_token}` (`user` inclui `avatar_url` e `has_google`).
+- `DELETE /api/auth/me` *(autenticado + CSRF)* — exclui conta e agendamentos em cascata (LGPD).
 
-### Auth
-| Método e rota | Corpo | Resposta |
-|---|---|---|
-| `POST /auth/register` | `role` (`student`/`monitor`), `name`, `ra`, `email`, `password`; aluno: `course`; monitor: `offering_id` e `professor_code` | 201 `{user}` + cookies |
-| `POST /auth/login` | `identifier` (matrícula ou e-mail), `password` | 200 `{user}` + cookies |
-| `POST /auth/logout` | – | 200, limpa os cookies |
-| `GET /auth/me` 🔒 | – | `{user}` (use para restaurar a sessão ao abrir o site) |
-| `DELETE /auth/me` 🔒 | – | apaga conta, agendamentos e preferências (LGPD) |
+### Disciplinas (`/api/offerings`)
+- `GET /api/offerings` — lista as 6 disciplinas com monitores e `remaining_total` de vagas futuras.
 
-`user` = `{id, role, name, ra, email, course, offering_id}`.
+### Horários (`/api/slots`)
+- `GET /api/slots?offering_id=&limit=200&offset=0` *(autenticado)* — lista horários futuros com `capacity`, `occupied`, `remaining`.
+- `POST /api/slots` *(monitor + CSRF)* — publica faixa de 40 min validando `professor_code` da disciplina.
+- `DELETE /api/slots/<id>` *(monitor da disciplina + CSRF)* — exclusão lógica (`deleted_at`), bloqueada com `409` se houver reservas confirmadas.
 
-### Disciplinas
-| `GET /offerings` | pública | `{offerings: [{id, subject, short_subject, title, mode, location, short_location, monitors: [nomes], remaining_total, duration_minutes}]}` |
-|---|---|---|
+### Agendamentos (`/api/schedules`)
+- `GET /api/schedules?status=&limit=200&offset=0` *(autenticado)* — agendamentos do usuário logado.
+- `POST /api/schedules` *(autenticado + CSRF)* — cria reserva com lock por usuário + lock do slot, limite de 4 agendamentos futuros ativos e bloqueio obrigatório de choque de horário.
+- `GET /api/schedules/monitor?scope=active|all&limit=200&offset=0` *(monitor)* — agendamentos da disciplina do monitor (inclui dados do estudante).
+- `PATCH /api/schedules/<id>/slot` *(dono + CSRF)* — reagenda mantendo o mesmo protocolo (bloqueado se o horário atual já passou).
+- `PATCH /api/schedules/<id>/status` *(dono ou monitor da disciplina + CSRF)* — alterna `Confirmado ↔ Cancelado` (dono, apenas horários futuros) e `Confirmado ↔ Concluído` (monitor).
 
-`remaining_total` soma só horários futuros. `monitors` vem dos usuários monitores cadastrados na disciplina.
-
-### Horários
-| Método e rota | Corpo/Query | Resposta |
-|---|---|---|
-| `GET /slots?offering_id=off-alg` 🔒 | `offering_id` opcional | `{slots: [{id, offering_id, date, day_name, start_time, end_time, time, capacity, occupied, remaining}]}` só futuros |
-| `POST /slots` 🎓 | `date` (`AAAA-MM-DD`), `time` (`"14:00 - 14:40"`, uma das 4 faixas), `capacity` (1 a 15), `professor_code` | 201 `{slot}` na disciplina do monitor |
-| `DELETE /slots/{id}` 🎓 | CSRF; monitor da mesma disciplina | 204; 409 se houver reserva confirmada; preserva histórico e permite republicar |
-
-### Agendamentos
-| Método e rota | Corpo/Query | O que faz |
-|---|---|---|
-| `GET /schedules?status=Confirmado` 🔒 | `status` opcional | meus agendamentos (confirmados primeiro) |
-| `POST /schedules` 🔒 | `slot_id`, `topic` (4 a 180 caracteres) | agenda; devolve o protocolo |
-| `PATCH /schedules/{id}/slot` 🔒 | `slot_id`, `topic` (opcional) | reagenda (mesma disciplina, mesmo protocolo) |
-| `PATCH /schedules/{id}/status` 🔒 | `status` | ver tabela abaixo |
-| `GET /schedules/monitor?scope=active` 🎓 | `scope`: `active` (padrão) ou `all` | agendamentos da disciplina do monitor, com `student: {id, name, ra}` |
-
-`PATCH .../status`:
-
-| De → Para | Quem pode | Uso no front |
-|---|---|---|
-| Confirmado → Cancelado | dono | botão Cancelar |
-| Cancelado → Confirmado | dono | "Desfazer" do cancelamento (revalida vaga, horário e choque) |
-| Confirmado → Concluído | monitor da disciplina | botão Concluir |
-| Concluído → Confirmado | monitor da disciplina | "Desfazer" da conclusão |
-
-Item de agendamento: `{id, protocol, status, topic, created_at, slot: {id, date, day_name, start_time, end_time, time, capacity}, offering: {id, subject, short_subject, title, location, short_location, monitors}}`.
-
-Campos (snake_case): `theme` (`light`/`dark`/`contrast`), `font_scale` (0.88 a 1.52), `default_layout` (`list`/`matrix`), `confirm_before_book`, `block_conflicts`, `auto_ics_hint`, `ics_reminder_minutes` (0/15/30/60), `cvd_filter` (`none`/`protanopia`/`deuteranopia`/`tritanopia`/`achromatopsia`), `dyslexia_spacing`, `reading_mask`, `pause_distractions`, `extra_focus`, `large_targets`, `reduced_motion`, `vlibras`.
-
-`block_conflicts` também vale no servidor: se estiver ligado (padrão), a API recusa dois agendamentos confirmados no mesmo dia e faixa.
-
-## O que muda no front
-
-- Trocar o `localStorage` pelos `fetch` acima. O estado de sessão vem de `GET /auth/me`.
-- **Remover a "dica" do código do professor** na tela do código (`otp-hint-code`): a API nunca devolve os códigos. Hoje isso dá acesso de monitor a qualquer pessoa.
-- Cadastro de monitor: o front já coleta o código antes de criar a conta; mande tudo de uma vez em `POST /auth/register`.
-- Os IDs de horário e agendamento agora são números. As disciplinas mantêm `off-ihc`, `off-es`, etc.
-- Os nomes dos monitores vêm dos usuários cadastrados (não existe mais "Monitor Bruno T." fixo).
-- Vagas, protocolo e choque de horário são calculados no servidor; o front só exibe.
-- O `.ics` e o JSON de exportação continuam no front, montados a partir de `GET /schedules`.
-
-## Decisões de logística (fáceis de mudar)
-
-- Um horário é único por `(disciplina, data, hora de início)`; publicar de novo dá 409.
-- Não dá para publicar nem agendar horário que já passou. Horários passados somem das listas.
-- Os códigos de professor ficam em `offerings` como hash bcrypt.
-- Senha mínima de 4 caracteres, igual ao front (`MIN_PASSWORD_LENGTH` em `api/auth/services.py`).
-- Não há limite de tentativas de login (rate limit).
+### Preferências (`/api/prefs`)
+- `GET /api/prefs` *(autenticado, 1 consulta SQL)* — retorna `{preferences, updated_at}`.
+- `PUT /api/prefs` *(autenticado + CSRF)* — persiste whitelist em **camelCase** (`theme`, `colorMode`, `themePreset`, `uiFont`, `customAccent`, `customBg`, `customFg`, `fontScale`, `defaultLayout`, `confirmBeforeBook`, `pauseDistractions`, `reducedMotion`, `dyslexiaSpacing`, `readingMask`, `extraFocus`, `largeTargets`, `cvdFilter`, `autoIcsHint`, `icsReminderMinutes`, `vlibras`). `blockConflicts` é rejeitado com `422` pois o bloqueio de choques é sempre obrigatório no servidor.
+- `DELETE /api/prefs` *(autenticado + CSRF)* — limpa preferências mantendo `updated_at` preenchido (reset rastreado).

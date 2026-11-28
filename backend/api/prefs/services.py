@@ -48,12 +48,12 @@ def _validate_preferences(raw: dict) -> dict:
     if not isinstance(raw, dict):
         raise ServiceError("Formato de preferências inválido.", 422)
 
-    unknown = [k for k in raw.keys() if k not in ALLOWED_PREF_KEYS]
+    unknown = [k for k in raw if k not in ALLOWED_PREF_KEYS]
     if unknown:
         raise ServiceError(
             "Preferências contêm campos não suportados.",
             422,
-            {k: "Campo não permitido." for k in unknown},
+            dict.fromkeys(unknown, "Campo não permitido."),
         )
 
     errors: dict[str, str] = {}
@@ -156,6 +156,19 @@ class PrefsService:
         ).mappings().first()
         if not row:
             raise ServiceError("Sessão inválida. Faça login novamente.", 401)
+        return _format_row(row)
+
+    @staticmethod
+    def get_prefs_authenticated(user_id: int, token_version: int) -> dict:
+        """Carrega preferências e valida token_version em uma única consulta SQL por PK."""
+        row = db.session.execute(
+            text("SELECT preferences, preferences_updated_at, token_version FROM users WHERE id = :id"),
+            {"id": user_id},
+        ).mappings().first()
+        if not row:
+            raise ServiceError("Sessão inválida. Faça login novamente.", 401)
+        if row["token_version"] != token_version:
+            raise ServiceError("Sessão encerrada. Faça login novamente.", 401)
         return _format_row(row)
 
     @staticmethod

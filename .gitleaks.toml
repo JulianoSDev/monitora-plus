@@ -1,0 +1,15 @@
+title = "Monitora+ Gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Senhas fictícias exclusivamente nos arquivos de teste automatizado (banco descartável)"
+paths = [
+  '''backend/tests/test_security_and_regressions\.py''',
+]
+stopwords = [
+  "senha-forte-1234",
+  "senha-valida-1234",
+  "wrong-password-123",
+]

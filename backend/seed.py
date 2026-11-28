@@ -13,7 +13,6 @@ import os
 import sys
 
 from flask import current_app
-
 from sqlalchemy import text
 
 from app_factory import create_app
@@ -83,42 +82,66 @@ OFFERINGS = [
 ]
 
 
-def seed(update_codes: bool = False) -> None:
+def seed(update_codes: bool = False, create_all: bool = False) -> None:
     raw_codes = os.getenv("PROFESSOR_CODES_JSON")
     codes = json.loads(raw_codes) if raw_codes else {}
     if not isinstance(codes, dict):
         raise ValueError("PROFESSOR_CODES_JSON deve ser um objeto JSON.")
-    if current_app.config["JWT_COOKIE_SECURE"] and not all(off["id"] in codes for off in OFFERINGS):
+    secure_mode = bool(current_app.config["JWT_COOKIE_SECURE"])
+    if secure_mode and not all(off["id"] in codes for off in OFFERINGS):
         raise ValueError("Configure PROFESSOR_CODES_JSON com seis códigos privados para HTTPS.")
+
+    prototype_codes = {off["code"].upper() for off in OFFERINGS}
     for off in OFFERINGS:
         code = codes.get(off["id"], off["code"])
         if not isinstance(code, str) or not code.strip() or len(code.strip().encode("utf-8")) > 72:
             raise ValueError("Código de professor deve ser texto não vazio de até 72 bytes.")
-    db.create_all()
+        cleaned = code.strip().upper()
+        if secure_mode and (cleaned.startswith("TROQUE") or cleaned in prototype_codes):
+            raise ValueError(
+                f"Código inseguro/placeholder para {off['id']} em produção HTTPS. Gere códigos privados."
+            )
 
-    code_update = ", professor_code_hash = EXCLUDED.professor_code_hash" if update_codes else ""
-    sql = text(
-        f"""
+    if create_all:
+        db.create_all()
+
+    existing_ids = {
+        row[0] for row in db.session.execute(text("SELECT id FROM offerings")).all()
+    }
+
+    insert_sql = text(
+        """
         INSERT INTO offerings
             (id, subject, short_subject, title, mode, location, short_location, professor_code_hash)
         VALUES
             (:id, :subject, :short_subject, :title, :mode, :location, :short_location, :code_hash)
-        ON CONFLICT (id) DO UPDATE SET
-            subject = EXCLUDED.subject,
-            short_subject = EXCLUDED.short_subject,
-            title = EXCLUDED.title,
-            mode = EXCLUDED.mode,
-            location = EXCLUDED.location,
-            short_location = EXCLUDED.short_location
-            {code_update}
+        """
+    )
+    update_sql = text(
+        f"""
+        UPDATE offerings
+        SET subject = :subject,
+            short_subject = :short_subject,
+            title = :title,
+            mode = :mode,
+            location = :location,
+            short_location = :short_location
+            {", professor_code_hash = :code_hash" if update_codes else ""}
+        WHERE id = :id
         """
     )
 
     for off in OFFERINGS:
         params = {k: v for k, v in off.items() if k != "code"}
-        code = codes.get(off["id"], off["code"]).strip().upper()
-        params["code_hash"] = bcrypt.generate_password_hash(code).decode("utf-8")
-        db.session.execute(sql, params)
+        if off["id"] not in existing_ids:
+            code = codes.get(off["id"], off["code"]).strip().upper()
+            params["code_hash"] = bcrypt.generate_password_hash(code).decode("utf-8")
+            db.session.execute(insert_sql, params)
+        else:
+            if update_codes:
+                code = codes.get(off["id"], off["code"]).strip().upper()
+                params["code_hash"] = bcrypt.generate_password_hash(code).decode("utf-8")
+            db.session.execute(update_sql, params)
 
     db.session.commit()
     print(f"OK: {len(OFFERINGS)} disciplinas gravadas.")
@@ -126,4 +149,7 @@ def seed(update_codes: bool = False) -> None:
 
 if __name__ == "__main__":
     with create_app().app_context():
-        seed(update_codes="--update-codes" in sys.argv)
+        seed(
+            update_codes="--update-codes" in sys.argv,
+            create_all="--create-all" in sys.argv,
+        )

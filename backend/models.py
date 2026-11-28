@@ -1,7 +1,7 @@
 """Definição das tabelas.
 
 As consultas da aplicação são feitas em SQL puro (text()) dentro de cada services.py;
-estes models existem para descrever o schema (db.create_all()) e como referência.
+estes models descrevem o schema gerenciado pelas migrations Alembic e servem de referência.
 Os defaults ficam no BANCO (server_default), para que INSERTs em SQL puro também os recebam.
 """
 
@@ -42,6 +42,12 @@ class User(db.Model):
             unique=True,
             postgresql_where=db.text("google_sub IS NOT NULL"),
         ),
+        db.Index(
+            "ix_users_monitors_offering_name",
+            "offering_id",
+            "name",
+            postgresql_where=db.text("role = 'monitor'"),
+        ),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -56,6 +62,7 @@ class User(db.Model):
     avatar_url = db.Column(db.String(500))
     preferences = db.Column(JSONB)
     preferences_updated_at = db.Column(db.DateTime(timezone=True))
+    token_version = db.Column(db.Integer, nullable=False, server_default="0")
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, server_default=db.func.now())
 
 
@@ -70,6 +77,18 @@ class Slot(db.Model):
             unique=True, postgresql_where=db.text("deleted_at IS NULL"),
         ),
         db.Index("ix_slots_offering_date", "offering_id", "date"),
+        db.Index(
+            "ix_slots_active_date_start",
+            "date",
+            "start_time",
+            "id",
+            postgresql_where=db.text("deleted_at IS NULL"),
+        ),
+        db.Index(
+            "ix_slots_created_by",
+            "created_by",
+            postgresql_where=db.text("created_by IS NOT NULL"),
+        ),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -98,6 +117,7 @@ class Booking(db.Model):
             postgresql_where=db.text("status = 'Confirmado'"),
         ),
         db.Index("ix_bookings_slot_status", "slot_id", "status"),
+        db.Index("ix_bookings_student_created", "student_id", db.desc("created_at"), db.desc("id")),
     )
 
     id = db.Column(db.Integer, primary_key=True)

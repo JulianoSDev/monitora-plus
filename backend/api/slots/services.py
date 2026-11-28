@@ -45,20 +45,37 @@ class SlotService:
         }
 
     @staticmethod
-    def list_slots(offering_id: str | None = None) -> list[dict]:
+    def list_slots(offering_id: str | None = None, limit: int = 200, offset: int = 0) -> list[dict]:
         """Horários futuros (opcionalmente de uma disciplina), com vagas ocupadas/livres."""
-        sql = """
-            SELECT s.id, s.offering_id, s.date, s.start_time, s.end_time, s.capacity,
-                   (SELECT COUNT(*) FROM bookings b
-                    WHERE b.slot_id = s.id AND b.status = 'Confirmado') AS occupied
-            FROM slots s
-            WHERE s.deleted_at IS NULL AND (s.date + s.start_time) > :now
+        now = now_local()
+        where_extra = " AND s.offering_id = :off" if offering_id else ""
+        sql = f"""
+            WITH active_slots AS (
+                SELECT s.id, s.offering_id, s.date, s.start_time, s.end_time, s.capacity
+                FROM slots s
+                WHERE s.deleted_at IS NULL
+                  AND s.date >= :today
+                  AND (s.date + s.start_time) > :now
+                  {where_extra}
+                ORDER BY s.date, s.start_time, s.id
+                LIMIT :limit OFFSET :offset
+            ),
+            booking_counts AS (
+                SELECT b.slot_id, COUNT(*) AS occupied
+                FROM bookings b
+                JOIN active_slots a ON a.id = b.slot_id
+                WHERE b.status = 'Confirmado'
+                GROUP BY b.slot_id
+            )
+            SELECT a.id, a.offering_id, a.date, a.start_time, a.end_time, a.capacity,
+                   CAST(COALESCE(bc.occupied, 0) AS integer) AS occupied
+            FROM active_slots a
+            LEFT JOIN booking_counts bc ON bc.slot_id = a.id
+            ORDER BY a.date, a.start_time, a.id
         """
-        params: dict = {"now": now_local()}
+        params: dict = {"today": now.date(), "now": now, "limit": limit, "offset": offset}
         if offering_id:
-            sql += " AND s.offering_id = :off"
             params["off"] = offering_id
-        sql += " ORDER BY s.date, s.start_time, s.id"
 
         rows = db.session.execute(text(sql), params).mappings().all()
         return [SlotService.serialize(r) for r in rows]
@@ -139,6 +156,9 @@ class SlotService:
             text("SELECT professor_code_hash FROM offerings WHERE id = :id"),
             {"id": user["offering_id"]},
         ).mappings().first()
+        # Libera a conexão PG antes do bcrypt
+        db.session.rollback()
+
         if not offering or not OfferingService.check_professor_code(
             offering["professor_code_hash"], professor_code
         ):
@@ -167,11 +187,11 @@ class SlotService:
                     "cap": capacity,
                 },
             ).mappings().one()
-        except IntegrityError:
+        except IntegrityError as err:
             raise ServiceError(
                 "Já existe um horário publicado para esta disciplina neste dia e faixa.",
                 409,
                 {"time": "Já existe um horário publicado neste dia e faixa."},
-            )
+            ) from err
 
         return SlotService.serialize(row)

@@ -1,6 +1,8 @@
 """Production WSGI entrypoint for running Monitora+ (API + Frontend) natively on Windows."""
 import os
+
 from waitress import serve
+
 from app_factory import create_app
 
 
