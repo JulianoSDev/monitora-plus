@@ -1,17 +1,19 @@
-# Especificação de Requisitos, Modelagem e Lógica de Programação — Monitora+
+# Documento de Requisitos, Modelagem e Lógica de Programação — Monitora+
 
-- **Instituição:** Centro Universitário Santo Agostinho (UNIFSA)
-- **Curso / Período:** Engenharia de Software — 1º Período
-- **Avaliação:** Atividade Interdisciplinar de Desenvolvimento de Software com Documentação Básica
-- **Sistema:** Monitora+ — Sistema de Agendamento de Monitorias Acadêmicas
+## 6.1 Identificação do Projeto
+
+- **Nome do Sistema:** Monitora+ — Sistema de Agendamento de Monitorias Acadêmicas
+- **Instituição / Curso:** Centro Universitário Santo Agostinho (UNIFSA) — Engenharia de Software (1º Período)
+- **Avaliação:** 3ª Avaliação da Aprendizagem — Atividade Avaliativa Integradora (Parte A: Introdução à Engenharia de Software · Prof. Francisco Canindé; integração com Algoritmo e Programação e IHC)
 - **Equipe:** Juliano Sávio, Davi, Augusto e Allan
+- **Versão / Data:** Release Candidate 1.0 (`RC 1.0`) — 28/11/2026
 
 ---
 
-## 1. Descrição do Problema
+## 6.2 Descrição do Problema
 
-### 1.1 Contexto e Dificuldades Atuais
-No cotidiano universitário, a marcação de monitorias acadêmicas costuma acontecer de forma informal — em grupos de mensagens, formulários genéricos ou planilhas manuais. Na prática, esse modelo gera cinco problemas recorrentes:
+### Situação Atual e Quem é Afetado
+No cotidiano universitário, estudantes, monitores e a coordenação do curso lidam com a marcação de monitorias de forma informal — por grupos de mensagens, pedidos presenciais avulsos ou planilhas manuais. Esse processo afeta diretamente **estudantes** (que perdem horários ou não encontram vagas), **monitores** (que sofrem com desencontros e falta de preparo prévio sobre a dúvida) e a **coordenação/docentes** (sem controle confiável sobre oferta e demanda). Na prática, isso gera cinco problemas recorrentes:
 
 1. **Falta de visibilidade de vagas em tempo real:** o estudante não sabe quais horários estão livres, cheios ou cancelados antes de enviar mensagem ao monitor.
 2. **Choques de horário e superlotação:** sem validação automática, um mesmo aluno pode agendar dois atendimentos no mesmo horário ou um horário pode receber mais alunos do que a capacidade da sala.
@@ -19,26 +21,34 @@ No cotidiano universitário, a marcação de monitorias acadêmicas costuma acon
 4. **Exposição inadequada de dados e falta de controle docente:** qualquer pessoa pode publicar ou alterar horários em planilhas compartilhadas sem autorização da disciplina correspondente.
 5. **Barreiras de uso no celular e de acessibilidade:** tabelas largas e fluxos sem suporte a teclado, contraste adequado ou tecnologia assistiva dificultam o uso diário por estudantes em dispositivos móveis.
 
-### 1.2 Objetivo da Solução
-O **Monitora+** resolve esses problemas oferecendo uma aplicação web responsiva (frontend HTML/CSS/JS + API REST em Python/Flask + PostgreSQL 17) que centraliza a publicação de horários por monitores autorizados e o agendamento de vagas por estudantes em um fluxo guiado de 3 etapas, com validação transacional no servidor, emissão de protocolo único e recursos nativos de acessibilidade (WCAG 2.2).
+---
 
-### 1.3 Escopo e Limites
-- **Dentro do escopo:** cadastro e autenticação (matrícula/e-mail e Google OAuth 2.0), consulta de disciplinas e horários futuros em lista ou grade semanal, agendamento com controle de vagas e choque de horário, cancelamento/reagendamento com desfazer, painel isolado por disciplina para monitores, exportação de compromisso `.ics`, preferências sincronizadas por conta e direitos LGPD (exportação JSON e exclusão de conta).
-- **Fora do escopo desta versão:** emissão automática de certificados de horas complementares, chat interno em tempo real e integração produtiva com o portal institucional Gennera (que possui rota e modal preparados aguardando credenciais oficiais da TI da instituição).
+## 6.3 Objetivos
+
+### Objetivo Geral
+Centralizar e organizar o agendamento e o acompanhamento de monitorias acadêmicas em uma aplicação web responsiva, acessível e confiável, eliminando desencontros de horários, superlotação e falta de controle docente.
+
+### Objetivos Específicos
+1. **Disponibilizar consulta em tempo real** das disciplinas, modalidades (`Presencial`, `Online`, `Presencial / Online`) e vagas disponíveis em lista ou grade semanal.
+2. **Garantir integridade transacional nas reservas**, bloqueando superlotação, choques de horário e excedente de agendamentos ativos diretamente no servidor.
+3. **Permitir gestão autônoma e segura pelos monitores**, restringindo cada monitor à sua disciplina mediante código privado fornecido pelo docente.
+4. **Oferecer acompanhamento completo ao estudante** com protocolo único (`#MON-AAAA-NNN`), exportação `.ics`, reagendamento atômico e cancelamento com desfazer.
+5. **Assegurar acessibilidade nativa (WCAG 2.2) e conformidade com a LGPD**, oferecendo temas de alto contraste, filtros de daltonismo, navegação por teclado, exportação JSON e exclusão de conta.
 
 ---
 
-## 2. Atores e Perfis de Acesso
+## 6.4 Público-Alvo e Interessados
 
-| Ator | Descrição | Permissões no Sistema |
+| Perfil / Interessado | Descrição | Papel e Permissões no Sistema |
 | --- | --- | --- |
-| **Visitante (não autenticado)** | Usuário ainda sem sessão ativa. | Consultar catálogo público de disciplinas (`/api/offerings`), provedores de login (`/api/auth/providers`), criar conta ou autenticar-se. |
 | **Estudante (`student`)** | Discente autenticado por matrícula/e-mail ou Google. | Consultar horários futuros, agendar até 4 monitorias ativas simultâneas, baixar `.ics`, cancelar/desfazer e reagendar os próprios agendamentos, gerenciar preferências de acessibilidade, exportar seus dados (JSON) e excluir a própria conta. |
 | **Monitor(a) (`monitor`)** | Discente vinculado a exatamente uma disciplina mediante código privado do docente. | Todas as permissões de estudante **em outras disciplinas**, além do **Painel do Monitor** exclusivo da sua disciplina: publicar horários (validando código docente), excluir horários sem reservas confirmadas, visualizar os alunos agendados da sua disciplina e marcar atendimentos como `Concluído` (com opção de desfazer). |
+| **Coordenação e Docentes** | Setor acadêmico responsável pela oferta de monitorias e autorização dos monitores. | Parte interessada que define as disciplinas ofertadas e fornece o código privado por disciplina (`professor_code`), garantindo que apenas monitores autorizados publiquem horários em cada matéria. |
+| **Visitante (não autenticado)** | Usuário ainda sem sessão ativa. | Consultar catálogo público de disciplinas (`/api/offerings`), provedores de login (`/api/auth/providers`), criar conta ou autenticar-se. |
 
 ---
 
-## 3. Requisitos Funcionais (RF)
+## 6.5 Requisitos Funcionais (RF)
 
 > Os requisitos **RF01 a RF06** mantêm alinhamento direto com o [Relatório de IHC](RELATORIO_IHC.md).
 
@@ -61,9 +71,9 @@ O **Monitora+** resolve esses problemas oferecendo uma aplicação web responsiv
 
 ---
 
-## 4. Requisitos Não Funcionais (RNF)
+## 6.6 Requisitos Não Funcionais (RNF)
 
-| ID | Categoria | Especificação | Evidência / Verificação |
+| ID | Categoria | Especificação | Como Verificar / Evidência |
 | --- | --- | --- | --- |
 | **RNF01** | **Segurança de Autenticação** | Senhas armazenadas exclusivamente como hash `bcrypt` (mínimo 8 caracteres, máximo 72 bytes); sessão em cookie `HttpOnly` com `SameSite` configurável e proteção CSRF via cabeçalho `X-CSRF-TOKEN` em memória (sem uso de `localStorage` para tokens). | `backend/api/auth/services.py`, `api.js`, `test_security_and_regressions.py` |
 | **RNF02** | **Segurança da API e Headers** | Proteção contra SQL Injection (queries 100% parametrizadas), XSS (construção via DOM e sanitização de entradas/URLs `https:`), Login CSRF (validação de `Content-Type: application/json` e `Origin`), rate limiting na autenticação e cabeçalhos `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY` e `Cache-Control: no-store`. | `backend/app_factory.py`, `backend/api/common.py`, `test_security_and_regressions.py` |
@@ -78,7 +88,7 @@ O **Monitora+** resolve esses problemas oferecendo uma aplicação web responsiv
 
 ---
 
-## 5. Regras de Negócio (RN)
+## 6.7 Regras de Negócio (RN)
 
 | ID | Regra de Negócio | Onde é Garantida |
 | --- | --- | --- |
@@ -97,7 +107,41 @@ O **Monitora+** resolve esses problemas oferecendo uma aplicação web responsiv
 
 ---
 
-## 6. Casos de Uso Principais
+## 6.8 Premissas, Restrições e Dúvidas a Esclarecer com os Usuários
+
+### Premissas
+- **P01:** Cada monitor é vinculado oficialmente a uma única disciplina por semestre, recebendo o código privado correspondente diretamente do professor ou da coordenação.
+- **P02:** Os estudantes possuem matrícula institucional válida (5 a 12 dígitos) ou conta Google para acesso ao sistema.
+- **P03:** As sessões de monitoria seguem duração padronizada de 40 minutos nas 4 faixas acordadas (`14:00`, `15:00`, `16:30`, `18:30`).
+
+### Restrições
+- **R01 — Hardware de demonstração:** o backend em produção roda em servidor de baixo consumo (TV Box JotaNode ARMv7, 1 GB de RAM), exigindo pool limitado de conexões PostgreSQL (`pool_size=4`, `max_overflow=2`) e consultas otimizadas.
+- **R02 — Integração institucional Gennera:** o login nativo via portal Gennera depende de credenciais SAML/API fornecidas pela TI da instituição; enquanto não homologado, a rota permanece preparada retornando `503`/`501` de forma explícita.
+- **R03 — Escopo desta versão:** fora de escopo a emissão automática de certificados de horas complementares e chat em tempo real entre aluno e monitor.
+- **R04 — Dados fictícios em avaliações e demonstrações:** testes automatizados e demonstrações offline utilizam exclusivamente dados fictícios (`seed_demo_offline.py`), sem coleta de CPF ou telefone (LGPD).
+
+### Dúvidas a Esclarecer com Usuários e Coordenação
+- **D01:** A coordenação deseja estabelecer uma antecedência mínima obrigatória para cancelamento (ex.: 2 horas antes da sessão) ou manter o cancelamento livre até o horário de início?
+- **D02:** Haverá limite de faltas sem justificativa antes de restringir novos agendamentos de um estudante no semestre?
+- **D03:** Em disciplinas com mais de um monitor simultâneo no mesmo horário, a publicação deve permitir múltiplos monitores na mesma faixa ou manter uma sala única com capacidade somada?
+- **D04:** A coordenação precisará de exportação mensal consolidada de atendimentos concluídos (CSV/PDF) para validação de bolsas de monitoria?
+
+---
+
+## 6.9 Relação com o Protótipo
+
+| Requisito Prioritário | Tela / Fluxo no Monitora+ | Coerência Funcional |
+| --- | --- | --- |
+| **RF01 / RF07 / RF13** — Cadastro, Login (Matrícula/Google) e Logout | **Tela de Entrada** (`Entrar`, `Criar conta`, modal `Continuar com Google`, `Onboarding Google`) e botão **Sair** | Validação por campo, cookies `HttpOnly` JWT + CSRF e revogação imediata no servidor. |
+| **RF02** — Consultar disciplinas e horários | **Início** (`Próximos horários livres`), **Passo 1** (`Lista` / `Grade Semanal` + filtro de modalidade e busca `/`) e **Passo 2** (`Calendário mensal` + faixas com vagas) | Exibe em tempo real apenas horários futuros com vagas restantes do PostgreSQL. |
+| **RF03 / RF09** — Solicitar atendimento e exportar `.ics` | **Passo 3 — Confirmar atendimento** + modal de revisão + tela de **Monitoria confirmada** (`#MON-AAAA-NNN` e botão `.ics`) | Reserva transacional com lock no banco e emissão imediata de comprovante. |
+| **RF04 / RF05** — Acompanhar, reagendar e cancelar/concluir | Aba **Meus Agendamentos** (filtros por status, `Reagendar`, `.ics`, `Cancelar` + toast **Desfazer**) | Reagendamento preserva o protocolo; cancelamento libera vaga com opção de reversão. |
+| **RF06 / RF08** — Publicar horários e gerir disciplina (Monitor) | **Painel do Monitor** (abas `Alunos agendados` com `Concluir` e `Horários publicados` + formulário `Publicar novo horário`) | Isolado à disciplina do monitor e protegido por código docente validado em bcrypt. |
+| **RF10 / RF11 / RF12** — Configurações, Acessibilidade e LGPD | Modal **Configurações** (`Alt + ,`) com abas `Aparência`, `Acessibilidade`, `Agenda`, `Atalhos` e `Conta e LGPD` | Temas Claro/Escuro/AAA, filtros de daltonismo, dislexia, VLibras sob demanda, sincronização `/api/prefs`, exportar JSON e excluir conta. |
+
+---
+
+## 7. Casos de Uso Principais
 
 ### UC01 — Agendar Monitoria em 3 Etapas
 - **Ator principal:** Estudante (ou Monitor agendando outra disciplina).
@@ -139,7 +183,7 @@ O **Monitora+** resolve esses problemas oferecendo uma aplicação web responsiv
 
 ---
 
-## 7. Modelagem de Dados (DER)
+## 8. Modelagem de Dados (DER)
 
 O banco relacional PostgreSQL 17 é versionado por 5 migrations Alembic (`backend/migrations/versions/`) e espelhado em `backend/models.py`:
 
@@ -204,7 +248,7 @@ erDiagram
 
 ---
 
-## 8. Aplicação da Lógica de Programação e Matriz de Rastreabilidade
+## 9. Aplicação da Lógica de Programação e Matriz de Rastreabilidade
 
 Para facilitar a avaliação do critério de **aplicação correta da lógica na linguagem de programação**, abaixo estão as principais estruturas lógicas construídas em **Python (backend)** e **JavaScript (frontend)** e sua ligação direta com os requisitos e testes automatizados.
 

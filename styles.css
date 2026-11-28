@@ -5957,6 +5957,13 @@ body.a11y-pause-distractions #view-inicio.is-active .inicio-open-slots {
   display: flex;
   align-items: center;
   justify-content: center;
+  /* Evita fundo branco opaco no iframe cross-origin do Google GIS quando o modal está em modo escuro/contraste */
+  color-scheme: light;
+}
+
+.sso-google-render-slot iframe {
+  color-scheme: light;
+  background: transparent !important;
 }
 
 .sso-provider-actions {
