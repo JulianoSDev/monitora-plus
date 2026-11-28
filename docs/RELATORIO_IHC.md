@@ -2,11 +2,8 @@
 
 - **Disciplina:** Interação Humano-Computador · Profa. Amélia Batista
 - **Sistema:** Monitora+ — Sistema de Agendamento de Monitorias Acadêmicas
-- **Grupo / Turma:** `[Preencher Nome do Grupo e Turma]`
-- **Integrantes e contribuições:**
-  - `[Seu Nome]` — Protótipo Front-end (HTML/CSS/JS), fluxo guiado, acessibilidade e publicação no GitHub
-  - `[Nome 2]` — `[Papel/Contribuição]`
-  - `[Nome 3]` — `[Papel/Contribuição]`
+- **Curso / Período:** Engenharia de Software — 1º Período · UNIFSA
+- **Equipe:** Juliano Sávio, Davi, Augusto e Allan
 - **Data de entrega:** 02/12/2026
 
 ---
@@ -17,7 +14,7 @@ O protótipo aplica o **Design Centrado no Ser Humano (ISO 9241-210)**, reduzind
 
 | Requisito Funcional (RF) | Tela / Fluxo no Protótipo | Princípio de IHC Aplicado |
 | --- | --- | --- |
-| **RF01** — Criar conta / Registrar estudante ou monitor | **Landing / Entrar / Criar conta** + acesso rápido de demonstração | **Privacidade por Design (LGPD) + Segurança Utilizável:** protege horários e dados de monitores/alunos atrás de autenticação, mantendo entrada rápida para testes e validação por campo (Heurística 9). |
+| **RF01** — Criar conta / Registrar estudante ou monitor | **Landing / Entrar / Criar conta** + login com Google (OAuth 2.0) | **Privacidade por Design (LGPD) + Segurança Utilizável:** protege horários e dados de monitores/alunos atrás de autenticação, mantendo entrada por matrícula/e-mail ou Google e validação por campo (Heurística 9). |
 | **RF02** — Consultar horários disponíveis | **Passo 1** (Lista com filtro Presencial/Online ou Grade Semanal) e **Passo 2** (Calendário + Grade 2 colunas no mobile) | **Lei de Hick-Hyman + Lei de Fitts:** separa disciplina, modalidade e horário, com alvos ≥ 44px no celular e Bottom Tab Bar nativa. |
 | **RF03** — Solicitar atendimento | **Passo 3 — Confirmar atendimento** + modal de revisão + protocolo `#MON-2026-XXX` | **Golfo de Avaliação + Caso Havaí:** resumo explícito antes de confirmar, comprovante imediato com Monitor/Local completos e stepper concluído. |
 | **RF04** — Acompanhar e reagendar atendimentos | Aba **Meus Agendamentos** (bloco de data, status, `.ics` e **Reagendar** atômico) | **Visibilidade do estado do sistema + Segurança transacional:** reagendamento em 1 clique preserva a vaga atual até a confirmação do novo horário. |
@@ -37,9 +34,9 @@ O protótipo aplica o **Design Centrado no Ser Humano (ISO 9241-210)**, reduzind
 | **3. Controle e liberdade do usuário** | Botão `Voltar` em todas as etapas, cancelamento em 1 clique com confirmação e botão **Desfazer** no toast após cancelar/concluir. | `1` | **Acerto** (após melhoria) — evita sensação de erro irreversível. | Implementado **Desfazer** por 5,5s no toast de ações reversíveis. |
 | **4. Consistência e padrões** | Barra superior fixa, botões primários em cor única de destaque e padrão consistente de modais e listas. | `0` | **Acerto** — segue a Lei de Jakob (logo retorna ao início, busca previsível). | Padronizado o modal único de confirmação em todo o sistema. |
 | **5. Prevenção de erros** | Bloqueio de horários lotados, bloqueio de choque de horário, código específico por disciplina para monitores e modal *"Confirmar ação?"* antes de agendar/publicar/concluir. | `3` *(resolvido)* | **Problema inicial:** clicar em confirmar/concluir executava direto sem revisão; Passo 3 antigo tinha campos em excesso. | Enxugado o Passo 3 para 2 campos mínimos e adicionado modal de confirmação prévia. |
-| **6. Flexibilidade e eficiência de uso** | Atalho `/` foca a busca no Passo 1, botões de acesso rápido no login de demonstração e alternância Lista ↔ Grade Semanal. | `1` | **Acerto** — atende tanto novatos quanto usuários frequentes (Regra 2 de Shneiderman). | Mantido atalho `/` sem interferir quando o usuário digita em formulários. |
+| **6. Flexibilidade e eficiência de uso** | Atalho `/` foca a busca no Passo 1, persistência de sessão segura via cookie `HttpOnly` e alternância Lista ↔ Grade Semanal. | `1` | **Acerto** — atende tanto novatos quanto usuários frequentes (Regra 2 de Shneiderman). | Mantido atalho `/` sem interferir quando o usuário digita em formulários. |
 | **7. Estética e design minimalista** | Remoção de cards redundantes, divisórias finas `1px`, monogramas monocromáticos, remoção de repetições (`40 min` no subtítulo) e foco exclusivo na etapa atual. | `2` *(resolvido)* | **Problema inicial:** primeira versão exibia grade, filtros e formulário juntos; versão intermediária repetia duração em cada linha e duplicava o botão Voltar na Etapa 3. | Redesenhado para fluxo progressivo limpo, com filtro de modalidade (`Todas/Presencial/Online`) e CTA único por etapa. |
-| **9. Ajudar usuários a reconhecer, diagnosticar e recuperar de erros** | Validação inline por campo em Login, Cadastro, OTP, Etapa 3 e Painel do Monitor com borda de erro, `aria-invalid="true"`, `aria-describedby`, foco automático e limpeza ao digitar. | `2` *(resolvido)* | **Problema inicial:** erros apareciam apenas em um alerta genérico no rodapé do formulário sem apontar o campo exato. | Implementado diagnóstico direto abaixo de cada input inválido com orientação acionável em português claro. |
+| **9. Ajudar usuários a reconhecer, diagnosticar e recuperar de erros** | Validação inline por campo em Login, Cadastro, Onboarding Google, Etapa 3 e Painel do Monitor com borda de erro, `aria-invalid="true"`, `aria-describedby`, foco automático e limpeza ao digitar. | `2` *(resolvido)* | **Problema inicial:** erros apareciam apenas em um alerta genérico no rodapé do formulário sem apontar o campo exato. | Implementado diagnóstico direto abaixo de cada input inválido com orientação acionável em português claro. |
 | **10. Ajuda e documentação** | Modal **Ajuda rápida (FAQ)** acessível pelo menu do perfil com 4 tópicos curtos (como agendar, cancelar/reagendar, duração/faltas e acesso de monitor), fechamento por `ESC` e trava de foco. | `1` *(resolvido)* | **Problema inicial:** não havia ajuda contextual concisa para dúvidas recorrentes do fluxo. | Criado FAQ compacto em acordeão nativo acessível sem poluir a tela principal. |
 
 ---

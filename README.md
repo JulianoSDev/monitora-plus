@@ -4,12 +4,17 @@ Sistema web responsivo para agendamento e gestão de monitorias acadêmicas, des
 
 ## Identificação Acadêmica
 
-- **Grupo:** `[Preencher Nome do Grupo]`
-- **Turma:** `[Preencher Turma]`
-- **Integrantes e contribuições:**
-  - `[Integrante 1]` — `[Contribuição]`
-  - `[Integrante 2]` — `[Contribuição]`
-  - `[Integrante 3]` — `[Contribuição]`
+- **Instituição / Curso:** UNIFSA — Engenharia de Software (1º Período)
+- **Equipe:** Juliano Sávio, Davi, Augusto e Allan
+
+## Documentação do Projeto
+
+Para facilitar a avaliação de acordo com as etapas do trabalho (**Descrição do problema → Análise de requisitos → Codificação → Documentação**):
+
+- **[Especificação de Requisitos, Modelagem e Lógica de Programação](docs/ESPECIFICACAO_REQUISITOS.md):** descrição do problema, atores, requisitos funcionais (`RF01–RF14`), não funcionais (`RNF01–RNF10`), regras de negócio (`RN01–RN12`), casos de uso, DER (Mermaid) e matriz de rastreabilidade (requisitos ↔ código ↔ testes).
+- **[Relatório de Experiência de Uso e Acessibilidade (IHC)](docs/RELATORIO_IHC.md):** avaliação heurística, protocolo de testes de usabilidade (SUS), ética/LGPD e acessibilidade WCAG 2.2.
+- **[Contrato da API REST](backend/README.md):** endpoints, payloads, códigos HTTP e regras de segurança.
+- **[Guia de Deploy e Operação](backend/DEPLOY.md):** produção com HTTPS/Nginx, variáveis de ambiente e procedimento de rollback.
 
 ---
 
@@ -87,8 +92,9 @@ Navegador (Desktop / Mobile)
 │   ├── e2e.rc1.cjs             # Suíte Playwright E2E local (regressões, a11y, temas, falhas HTTP)
 │   └── frontend.e2e.cjs        # Suíte Playwright E2E ponta a ponta (monitor + estudante)
 ├── docs/
-│   ├── RELATORIO_IHC.md        # Relatório de experiência de uso e acessibilidade (IHC)
-│   └── ci.workflow.yml.example # Modelo de pipeline GitHub Actions (Node, Ruff, Pytest + PG 17, Gitleaks)
+│   ├── ESPECIFICACAO_REQUISITOS.md # Requisitos (RF/RNF/RN), casos de uso, DER e lógica de programação
+│   ├── RELATORIO_IHC.md            # Relatório de experiência de uso e acessibilidade (IHC)
+│   └── ci.workflow.yml.example     # Modelo de pipeline GitHub Actions (Node, Ruff, Pytest + PG 17, Gitleaks)
 └── package.json
 ```
 
