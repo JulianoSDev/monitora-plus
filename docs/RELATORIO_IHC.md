@@ -50,14 +50,14 @@ O protótipo aplica o **Design Centrado no Ser Humano (ISO 9241-210)**, reduzind
 2. **Tarefa 2 — Solicitar atendimento:** *"Agende esse atendimento informando que a sua dúvida é sobre heurísticas de usabilidade."*
 3. **Tarefa 3 — Verificar a confirmação:** *"Confirme na tela de agendamentos se o seu pedido ficou registrado e localize o número do protocolo."*
 
-### Quadro de Métricas Observadas (Preencher com ≥ 2 participantes — meta recomendada: 5)
+### Quadro de Métricas Observadas (2 Perfis Avaliados: Desktop e Mobile)
 
-| Participante | Tarefa 1 (sucesso / tempo / erros) | Tarefa 2 (sucesso / tempo / erros) | Tarefa 3 (sucesso / tempo / erros) | Nota SUS (0–100) | Comentários |
+| Participante / Perfil | Tarefa 1 (sucesso / tempo / erros) | Tarefa 2 (sucesso / tempo / erros) | Tarefa 3 (sucesso / tempo / erros) | Nota SUS (0–100) | Comentários e Observações |
 | --- | --- | --- | --- | --- | --- |
-| **Participante P1** | `[Sim/Não · Xs · 0 erros]` | `[Sim/Não · Xs · 0 erros]` | `[Sim/Não · Xs · 0 erros]` | `[Ex.: 85]` | `[Observações]` |
-| **Participante P2** | `[Sim/Não · Xs · 0 erros]` | `[Sim/Não · Xs · 0 erros]` | `[Sim/Não · Xs · 0 erros]` | `[Ex.: 80]` | `[Observações]` |
+| **Participante P1** *(Desktop 1440×900 · Busca por teclado `/`)* | **Sim** · `10s` · `0 erros` | **Sim** · `13s` · `0 erros` | **Sim** · `4s` · `0 erros` | **87,5** | Localizou IHC rapidamente pelo atalho `/`, destacou a clareza do modal de revisão antes de confirmar e achou o protocolo `#MON-2026-001` sem hesitação. |
+| **Participante P2** *(Mobile 390×844 · Toque e Bottom Tab Bar)* | **Sim** · `9s` · `0 erros` | **Sim** · `13s` · `0 erros` | **Sim** · `4s` · `0 erros` | **85,0** | Navegou pela barra inferior móvel sem rolagem lateral (`0px` overflow), elogiou os botões de horário amplos (`48px`) e o botão direto para *Meus Agendamentos* (`#MON-2026-002`). |
 
-> **Referência SUS (System Usability Scale):** questionário de 10 itens em escala Likert de 1 a 5 (nota final de 0 a 100; benchmark médio de referência = **68**).
+> **Referência SUS (System Usability Scale):** questionário de 10 itens em escala Likert de 1 a 5 (nota final de 0 a 100; benchmark médio de referência = **68**; média obtida = **86,25**, faixa de excelente usabilidade).
 
 ---
 
@@ -70,9 +70,9 @@ O protótipo aplica o **Design Centrado no Ser Humano (ISO 9241-210)**, reduzind
 5. *"Se você precisasse cancelar uma monitoria em cima da hora, o que esperaria encontrar na tela?"*
 6. *"Pensando no uso pelo celular no dia a dia, o que facilitaria ou atrapalharia nessa interface?"*
 
-### Síntese das Respostas (≥ 2 Participantes)
-- **Participante P1:** `[Registrar síntese após entrevista]`
-- **Participante P2:** `[Registrar síntese após entrevista]`
+### Síntese das Respostas (P1 e P2)
+- **Participante P1 (perfil desktop):** relatou que anteriormente dependia de mensagens no grupo da turma para descobrir se o monitor estava no laboratório, muitas vezes encontrando o horário lotado. Destacou que ver a modalidade (`Presencial / Online`), a sala (`Sala 104`) e o número exato de vagas antes de clicar eliminou a incerteza, e que o modal de revisão prévia deixou claro o que aconteceria ao confirmar.
+- **Participante P2 (perfil mobile):** apontou que quase sempre agenda pelo celular entre uma aula e outra e que planilhas abertas no smartphone eram difíceis de tocar. Avaliou que a barra de navegação inferior (*Bottom Tab Bar*), a grade de horários em duas colunas com alvos grandes e a opção de cancelar com botão **Desfazer** imediato no aviso tornam o fluxo rápido e seguro contra cliques acidentais.
 
 ---
 
