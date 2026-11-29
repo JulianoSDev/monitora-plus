@@ -8,10 +8,10 @@
 **Data e Versão:** 28/11/2026 — Versão 1.0  
 
 **Equipe de Desenvolvimento e Contribuições:**
-- **Juliano Sávio:** Desenvolvimento da interface web (HTML, CSS e JavaScript) e da API (Python e Flask), integração com o banco de dados PostgreSQL, implantação do servidor e execução dos testes.
+- **Juliano Sávio:** Desenvolvimento da interface web (HTML, CSS e JavaScript), acessibilidade, implantação do servidor e execução dos testes automatizados.
 - **Davi:** Levantamento e redação dos requisitos funcionais, requisitos não funcionais e regras de negócio por módulo operacional.
 - **Augusto:** Modelagem relacional do banco de dados, especificação dos casos de uso e validação das regras de controle de vagas e conflitos de agenda.
-- **Allan:** Avaliação heurística de usabilidade (IHC), condução e registro dos testes com usuários, adequação de acessibilidade e revisão dos critérios da LGPD.
+- **Allan:** Desenvolvimento do backend e da API REST em Python (Flask), implementação das regras de negócio no servidor, integração com o PostgreSQL e revisão dos critérios da LGPD.
 
 ## 1. Identificação e Descrição do Problema (Seções 6.1 e 6.2)
 
@@ -130,7 +130,7 @@ Módulo responsável pelo acompanhamento das reservas realizadas, alterações d
 | --- | --- | --- | --- | --- | --- |
 | **RF18** | Painel Meus Agendamentos com Filtro por Status | O sistema deve listar na aba Meus Agendamentos todas as reservas do usuário logado, ordenadas por prioridade de status (Confirmado, Concluído e Cancelado), permitindo filtrar a visualização por abas de status. | Alta | Acessar Meus Agendamentos, verificar o cartão da reserva com data, horário, sala, tópico e status, e alternar entre as abas Todos, Confirmados, Concluídos e Cancelados. | Implementado (v1.0) |
 | **RF19** | Reagendamento Direto com Preservação de Protocolo | O sistema deve permitir ao estudante reagendar um atendimento confirmado e futuro para outro dia e horário disponível da mesma disciplina, mantendo a vaga original garantida até a confirmação do novo horário e preservando o mesmo número de protocolo. | Alta | Em Meus Agendamentos, clicar em Reagendar em uma reserva confirmada, escolher novo horário livre, confirmar a troca e verificar que a data foi atualizada mantendo o protocolo original. | Implementado (v1.0) |
-| **RF20** | Cancelamento e Conclusão com Reversão Rápida (Desfazer) | O sistema deve permitir que o estudante cancele uma reserva confirmada futura (liberando a vaga imediatamente) e que o monitor marque um atendimento de sua disciplina como Concluído, oferecendo em ambos os casos botão Desfazer no aviso de tela por 5,5 segundos. | Alta | Cancelar uma reserva em Meus Agendamentos (ou marcar como Concluído no Painel do Monitor), acionar o botão Desfazer na notificação exibida e verificar a restauração do status Confirmado. | Implementado (v1.0) |
+| **RF20** | Cancelamento e Conclusão com Reversão Rápida (Desfazer) | O sistema deve permitir que o estudante cancele uma reserva confirmada futura (liberando a vaga imediatamente) e que o monitor marque um atendimento de sua disciplina como Concluído, oferecendo em ambos os casos botão Desfazer no aviso de tela por 6 segundos. | Alta | Cancelar uma reserva em Meus Agendamentos (ou marcar como Concluído no Painel do Monitor), acionar o botão Desfazer na notificação exibida e verificar a restauração do status Confirmado. | Implementado (v1.0) |
 
 **Regras de Negócio Associadas ao Módulo 05:**
 - **RN13 (Controle de Transição de Status):** o ciclo de vida do agendamento admite três estados (`Confirmado`, `Concluído` e `Cancelado`). Somente o estudante titular da reserva pode executar as transições `Confirmado -> Cancelado` e `Cancelado -> Confirmado` (desfazer), enquanto somente o monitor vinculado à disciplina daquele horário pode executar as transições `Confirmado -> Concluído` e `Concluído -> Confirmado` (desfazer).
@@ -196,7 +196,7 @@ Durante a etapa de concepção e análise de requisitos pela equipe, foram mapea
 - **Fluxo Alternativo (Cancelamento com Opção de Desfazer):**
   1. Em Meus Agendamentos, o estudante clica em Cancelar sobre uma reserva confirmada e confirma a decisão na janela de diálogo.
   2. O servidor atualiza o status da reserva para Cancelado (`PATCH /api/schedules/:id/status`), devolvendo imediatamente a vaga ao horário.
-  3. A interface exibe notificação no canto inferior contendo o botão Desfazer durante 5,5 segundos; caso acionado, o sistema reenvia a solicitação de confirmação e restaura a reserva (desde que a vaga continue disponível).
+  3. A interface exibe notificação no canto inferior contendo o botão Desfazer durante 6 segundos; caso acionado, o sistema reenvia a solicitação de confirmação e restaura a reserva (desde que a vaga continue disponível).
 
 ### 5.3 Caso de Uso UC03: Publicar Horário e Concluir Atendimento pelo Monitor
 - **Ator Principal:** Monitor Acadêmico autenticado.
