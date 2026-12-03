@@ -12,6 +12,7 @@
 - **Davi:** Levantamento e redação dos requisitos funcionais e não funcionais e alinhamento entre regras de negócio e fluxos de tela.
 - **Augusto:** Modelagem relacional do banco de dados, especificação dos casos de uso, validação das regras de reserva e revisão das etapas de interação.
 - **Allan:** Desenvolvimento do backend e da API REST em Python (Flask), implementação das regras de negócio no servidor, integração com o PostgreSQL e verificação de conformidade com a LGPD.
+- **Davi Nascimento:** Inspeção heurística de usabilidade (IHC), condução e registro dos testes com usuários, entrevistas e revisão de acessibilidade.
 
 ## 1. Fundamentos de IHC e Coerência com os Requisitos (Seção 6.9)
 

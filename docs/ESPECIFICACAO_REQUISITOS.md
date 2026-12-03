@@ -12,6 +12,7 @@
 - **Davi:** Levantamento e redação dos requisitos funcionais, requisitos não funcionais e regras de negócio por módulo operacional.
 - **Augusto:** Modelagem relacional do banco de dados, especificação dos casos de uso e validação das regras de controle de vagas e conflitos de agenda.
 - **Allan:** Desenvolvimento do backend e da API REST em Python (Flask), implementação das regras de negócio no servidor, integração com o PostgreSQL e revisão dos critérios da LGPD.
+- **Davi Nascimento:** Avaliação heurística de usabilidade (IHC), condução e registro dos testes com usuários, entrevistas e revisão de acessibilidade.
 
 ## 1. Identificação e Descrição do Problema (Seções 6.1 e 6.2)
 
