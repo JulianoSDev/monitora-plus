@@ -5,7 +5,7 @@
 **Disciplina:** Introdução à Engenharia de Software (Prof. Francisco Canindé)  
 **Atividade:** 3ª Avaliação da Aprendizagem — Atividade Avaliativa Integradora (Parte A)  
 **Sistema:** Monitora+ — Sistema de Agendamento de Monitorias Acadêmicas  
-**Data de Entrega:** 02/12/2026  
+**Data de Entrega:** 03/12/2026  
 
 **Equipe de Desenvolvimento e Contribuições:**
 - **Juliano Sávio:** Desenvolvimento da interface web (HTML, CSS e JavaScript), acessibilidade, implantação do servidor e execução dos testes automatizados.

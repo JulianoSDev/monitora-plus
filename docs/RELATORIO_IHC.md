@@ -5,7 +5,7 @@
 **Disciplina:** Interação Humano-Computador (Profa. Amélia Batista)  
 **Atividade:** 3ª Avaliação da Aprendizagem — Atividade Avaliativa Integradora (Parte C)  
 **Sistema Avaliado:** Monitora+ — Sistema de Agendamento de Monitorias Acadêmicas  
-**Data de Entrega:** 02/12/2026  
+**Data de Entrega:** 03/12/2026  
 
 **Equipe de Desenvolvimento e Contribuições:**
 - **Juliano Sávio:** Desenvolvimento da interface web (HTML, CSS e JavaScript), implementação dos recursos de acessibilidade, responsividade móvel, implantação e testes automatizados.
