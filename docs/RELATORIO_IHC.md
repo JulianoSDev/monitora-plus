@@ -129,4 +129,4 @@ Na prática, a camada visual foi desenvolvida em **HTML5, CSS3 e JavaScript puro
 - **W3C.** *Web Content Accessibility Guidelines (WCAG) 2.2.* World Wide Web Consortium, 2023.
 - **BRASIL.** *Lei nº 13.709, de 14 de agosto de 2018 (Lei Geral de Proteção de Dados Pessoais — LGPD).*
 - **BRASIL.** *Lei nº 13.146, de 6 de julho de 2015 (Lei Brasileira de Inclusão da Pessoa com Deficiência — Art. 63).*
-- **BRASIL.** *eMAG — Modelo de Acessibilidade em Governo Eletrônico.* Ministério da Gestão e da Inovação em Serviços Públicos.
+- **BRASIL.** *eMAG — Modelo de Acessibilidade em Governo Eletrônico.* Ministério da Gestão, 2014.
