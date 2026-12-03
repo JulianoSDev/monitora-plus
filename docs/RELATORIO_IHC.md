@@ -111,3 +111,22 @@ Com base na inspeção heurística e nas sessões de teste, seis melhorias prát
 4. **Reagendamento Direto com Preservação de Protocolo e Botão Desfazer:** implementação do fluxo de reagendamento que mantém a vaga anterior assegurada enquanto o aluno escolhe a nova data (preservando o código `#MON-2026-XXX`) e inclusão do botão **Desfazer** por 6 segundos após cancelar ou concluir um atendimento.
 5. **Central de Configurações com Sincronização na Conta e VLibras Sob Demanda:** unificação dos controles de aparência, acessibilidade visual/cognitiva/motora, leitura em voz alta, direitos LGPD e carregamento opcional do widget VLibras (mantido desligado por padrão para não interferir na navegação por teclado de quem não o utiliza), com salvamento automático no PostgreSQL (`/api/prefs`).
 6. **Isolamento por Disciplina e Validação de Código Docente:** travamento da disciplina vinculada no formulário do Painel do Monitor e validação do código privado do professor no servidor, garantindo privacidade às dúvidas enviadas pelos estudantes de cada matéria.
+
+## 7. Construção Prática da Interface (Frontend + IHC) e Referências
+
+Na prática, a camada visual foi desenvolvida em **HTML5, CSS3 e JavaScript puro** (sem frameworks pesados), permitindo controle direto sobre semântica, foco de teclado e desempenho em celulares mais simples:
+
+1. **Estrutura semântica e navegação (`index.html`):** uso de marcos (`header`, `nav`, `main`), hierarquia de títulos, `aria-live` para anúncios de tela e `aria-invalid`/`aria-describedby` ligando cada campo de formulário à sua mensagem de erro.
+2. **Temas, contraste e daltonismo (`styles.css` e `mobile.css`):** todas as cores e fontes partem de variáveis CSS (`--bg`, `--surface`, `--ink`, `--accent`, `--font-scale`), o que permite trocar entre modo Claro, Escuro e Alto Contraste AAA e aplicar filtros SVG para daltonismo sem recarregar a página, além de manter área de toque mínima de 44×44 px no celular.
+3. **Fluxo guiado e recuperação de erros (`app.js`):** o agendamento é dividido em três etapas visíveis em barra de progresso, com atalhos de teclado (`/`, `Alt + ,`, `Alt + L`, `ESC`), janela de revisão antes de gravar no servidor, botão Desfazer por 6 segundos e persistência das preferências na conta do usuário (`/api/prefs`).
+
+### Referências Utilizadas
+
+- **NIELSEN, Jakob.** *10 Usability Heuristics for User Interface Design.* Nielsen Norman Group, 1994.
+- **NORMAN, Donald A.** *O Design do Dia a Dia.* Rio de Janeiro: Rocco, 2006.
+- **SHNEIDERMAN, Ben.** *Designing the User Interface: Strategies for Effective Human-Computer Interaction.* 6. ed. Pearson, 2016.
+- **ABNT / ISO.** *ISO 9241-210: Ergonomia da interação humano-sistema — Projeto centrado no ser humano para sistemas interativos.*
+- **W3C.** *Web Content Accessibility Guidelines (WCAG) 2.2.* World Wide Web Consortium, 2023.
+- **BRASIL.** *Lei nº 13.709, de 14 de agosto de 2018 (Lei Geral de Proteção de Dados Pessoais — LGPD).*
+- **BRASIL.** *Lei nº 13.146, de 6 de julho de 2015 (Lei Brasileira de Inclusão da Pessoa com Deficiência — Art. 63).*
+- **BRASIL.** *eMAG — Modelo de Acessibilidade em Governo Eletrônico.* Ministério da Gestão e da Inovação em Serviços Públicos.
